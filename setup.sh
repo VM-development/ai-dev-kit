@@ -18,11 +18,13 @@ CLAUDE_MODEL="claude-opus-4-8"
 CODEX_MODEL="gpt-5.5"
 CODEX_REASONING="high"
 WANT_SUPERPOWERS_ARG="ask"          # ask | yes | no
-NO_GRAPHIFY=""
+WANT_PONYTAIL=1                     # default methodology tool; --no-ponytail opts out
+WANT_OPENSPEC=1                     # default spec layer; --no-openspec opts out
+WANT_GRAPHIFY=""                    # optional extra; --with-graphify opts in
 GITIGNORE_GENERATED=""
 NO_GITIGNORE=""
 ON_CONFLICT="prompt"            # prompt | backup | skip | overwrite
-WANT_GREP_MCP=""; WANT_JOURNAL=""; WANT_HOOKS=""; WANT_PROCESS_HOOKS=""; NO_EXTRAS=""
+WANT_HOOKS=""; WANT_PROCESS_HOOKS=""; NO_EXTRAS=""
 SUPERPOWERS_REPO="https://github.com/obra/superpowers"
 SUPERPOWERS_MARKETPLACE="obra/superpowers-marketplace"
 
@@ -34,6 +36,9 @@ Usage: ./setup.sh [TARGET_DIR] [options]
 
   TARGET_DIR                  Project to configure (default: current directory)
 
+Default methodology tools: Superpowers (workflow), ponytail (minimal code),
+OpenSpec (spec layer). Each has an opt-out below.
+
 Options:
   --agents=LIST               Comma list of: claude,codex,copilot (default: prompt)
   --claude-model=NAME         Default Claude model      (default: claude-opus-4-8)
@@ -41,18 +46,20 @@ Options:
   --codex-reasoning=LEVEL     Codex reasoning effort     (default: high)
   --superpowers               Install Superpowers without asking
   --no-superpowers            Never install Superpowers
-  --no-graphify               Skip graphify install + graph build
+  --no-ponytail               Skip the ponytail plugin install
+  --no-openspec               Skip OpenSpec install + init
   --gitignore                 Add the generated files to .gitignore (keep them local)
   --no-gitignore              Don't add generated files to .gitignore (and don't prompt)
   --on-conflict=POLICY        When a file you already have collides: prompt | backup |
                               skip | overwrite (default: prompt; --yes treats it as backup)
-  --with-grep                 Add Grep MCP (search ~1M public repos for usage)
-  --with-journal              Add private-journal MCP (cross-session memory)
+  --with-graphify             Add graphify (code knowledge graph; Python/uv dependency,
+                              graph rebuild needed after code changes)
   --with-hooks                Add Claude guardrail hooks (deny secrets/dangerous cmds)
-  --with-process-hooks        Enforce the delivery process (Claude): block prod edits
-                              without a defended plan; refuse to stop on a red build
-  --with-all-extras           Enable all of the optional tools above
-  --no-extras                 Don't prompt for optional tools
+  --with-process-hooks        Enforce the process (Claude): block prod edits while the
+                              branch's OpenSpec change lacks APPROVED.md; refuse to
+                              stop on a red build
+  --with-all-extras           Enable all of the optional extras above
+  --no-extras                 Don't prompt for optional extras
   -y, --yes                   Non-interactive; accept all defaults
   --quiet                     Reduce log output
   --dry-run                   Print planned actions; write/install nothing
@@ -69,15 +76,18 @@ while [ $# -gt 0 ]; do
     --codex-reasoning=*)  CODEX_REASONING="${1#*=}" ;;
     --superpowers)        WANT_SUPERPOWERS_ARG="yes" ;;
     --no-superpowers)     WANT_SUPERPOWERS_ARG="no" ;;
-    --no-graphify)        NO_GRAPHIFY=1 ;;
+    --no-ponytail)        WANT_PONYTAIL="" ;;
+    --no-openspec)        WANT_OPENSPEC="" ;;
+    --with-graphify)      WANT_GRAPHIFY=1 ;;
+    --no-graphify)        WANT_GRAPHIFY="" ;;   # legacy spelling (was the old default-on opt-out)
     --gitignore)          GITIGNORE_GENERATED=1 ;;
     --no-gitignore)       NO_GITIGNORE=1 ;;
     --on-conflict=*)      ON_CONFLICT="${1#*=}" ;;
-    --with-grep)          WANT_GREP_MCP=1 ;;
-    --with-journal)       WANT_JOURNAL=1 ;;
     --with-hooks)         WANT_HOOKS=1 ;;
     --with-process-hooks) WANT_PROCESS_HOOKS=1 ;;
-    --with-all-extras)    WANT_GREP_MCP=1; WANT_JOURNAL=1; WANT_HOOKS=1; WANT_PROCESS_HOOKS=1 ;;
+    --with-all-extras)    WANT_GRAPHIFY=1; WANT_HOOKS=1; WANT_PROCESS_HOOKS=1 ;;
+    --with-grep|--with-journal)
+                          echo "note: $1 was removed (Grep MCP / private-journal are no longer part of the kit); ignoring." >&2 ;;
     --no-extras)          NO_EXTRAS=1 ;;
     -y|--yes)             ASSUME_YES=1 ;;
     --quiet)              QUIET=1 ;;
@@ -90,16 +100,16 @@ while [ $# -gt 0 ]; do
 done
 
 # ---- source libraries -----------------------------------------------------
-for f in log detect prompt idempotent toolinfo mcp \
+for f in log detect prompt idempotent toolinfo \
          configure_claude configure_codex configure_copilot \
-         install_graphify install_journal scaffold; do
+         install_graphify install_openspec install_ponytail scaffold; do
   # shellcheck source=/dev/null
   . "$ADK_ROOT/lib/$f.sh"
 done
 
 export ASSUME_YES QUIET DRY_RUN CLAUDE_MODEL CODEX_MODEL CODEX_REASONING \
        GITIGNORE_GENERATED ON_CONFLICT SUPERPOWERS_REPO SUPERPOWERS_MARKETPLACE \
-       WANT_GREP_MCP WANT_JOURNAL WANT_HOOKS WANT_PROCESS_HOOKS
+       WANT_GRAPHIFY WANT_HOOKS WANT_PROCESS_HOOKS WANT_PONYTAIL WANT_OPENSPEC
 
 case "$ON_CONFLICT" in
   prompt|backup|skip|overwrite) ;;
@@ -145,36 +155,25 @@ decide_gitignore() {
 }
 
 decide_extras() {
-  local have="${WANT_GREP_MCP:-}${WANT_JOURNAL:-}${WANT_HOOKS:-}${WANT_PROCESS_HOOKS:-}"
+  local have="${WANT_GRAPHIFY:-}${WANT_HOOKS:-}${WANT_PROCESS_HOOKS:-}"
   if [ -z "$have" ] && [ -z "$NO_EXTRAS" ] && [ -z "$ASSUME_YES" ]; then
-    if confirm "Set up optional tools (Grep MCP, private-journal, guardrail/process hooks)?" n; then
-      confirm "  Grep MCP - search ~1M public repos for usage?"  y && WANT_GREP_MCP=1 || true
-      confirm "  private-journal - cross-session memory?"       n && WANT_JOURNAL=1  || true
+    if confirm "Set up optional extras (graphify code graph, guardrail/process hooks)?" n; then
+      confirm "  graphify - code knowledge graph (Python dep; rebuild after code changes)?" n && WANT_GRAPHIFY=1 || true
       [ -n "${EN_CLAUDE:-}" ] && { confirm "  Claude guardrail hooks - deny secrets/dangerous cmds?" y && WANT_HOOKS=1 || true; }
-      [ -n "${EN_CLAUDE:-}" ] && { confirm "  Delivery-process hooks - enforce defended plans / green builds?" n && WANT_PROCESS_HOOKS=1 || true; }
+      [ -n "${EN_CLAUDE:-}" ] && { confirm "  Process hooks - require an APPROVED OpenSpec change / green builds?" n && WANT_PROCESS_HOOKS=1 || true; }
     fi
   fi
-  export WANT_GREP_MCP WANT_JOURNAL WANT_HOOKS WANT_PROCESS_HOOKS
+  export WANT_GRAPHIFY WANT_HOOKS WANT_PROCESS_HOOKS
 }
 
 print_summary() {
   log_step "Done"
   log_info "Target: $TARGET_DIR"
   log_info "Agents: ${EN_CLAUDE:+Claude }${EN_CODEX:+Codex }${EN_COPILOT:+Copilot}"
+  log_info "Methodology:${WANT_SUPERPOWERS:+ superpowers}${WANT_PONYTAIL:+ ponytail}${WANT_OPENSPEC:+ openspec}"
   [ -n "${GITIGNORE_GENERATED:-}" ] && log_info "Mode: local — generated files were added to .gitignore."
-  if [ -n "${WANT_GREP_MCP:-}${WANT_JOURNAL:-}${WANT_HOOKS:-}${WANT_PROCESS_HOOKS:-}" ]; then
-    log_info "Optional tools:${WANT_GREP_MCP:+ grep-mcp}${WANT_JOURNAL:+ journal}${WANT_HOOKS:+ hooks}${WANT_PROCESS_HOOKS:+ process-hooks}"
-    [ -n "${WANT_GREP_MCP:-}${WANT_JOURNAL:-}" ] && log_dim "MCP servers were added to your agent config(s) — restart/reload the agent to load them."
-  fi
-  # Plugin tools can't be installed by a script (no headless install) — say so here
-  # instead of letting users expect them from --with-all-extras.
-  if [ -n "${EN_CLAUDE:-}" ] && [ ! -d "$HOME/.claude/plugins/cache/ponytail" ]; then
-    echo
-    log_info "Plugin tools (one-time, inside the agent — a script can't install these):"
-    log_dim "ponytail (minimal-code skill): in Claude Code send these as two separate prompts, then restart:"
-    log_dim "  /plugin marketplace add DietrichGebert/ponytail"
-    log_dim "  /plugin install ponytail@ponytail"
-    [ -n "${EN_CODEX:-}" ] && log_dim "Codex CLI: codex plugin marketplace add DietrichGebert/ponytail && codex plugin install ponytail@ponytail"
+  if [ -n "${WANT_GRAPHIFY:-}${WANT_HOOKS:-}${WANT_PROCESS_HOOKS:-}" ]; then
+    log_info "Extras:${WANT_GRAPHIFY:+ graphify}${WANT_HOOKS:+ hooks}${WANT_PROCESS_HOOKS:+ process-hooks}"
   fi
   echo
   log_info "Next steps:"
@@ -182,7 +181,8 @@ print_summary() {
   log_dim "2. Fill in the Standards section of AGENTS.md (code/commit/PR rules, tools, tests)."
   [ -n "${EN_CODEX:-}" ]   && log_dim "3. Codex: open the project once and 'trust' it so .codex/config.toml loads."
   [ -n "${EN_COPILOT:-}" ] && log_dim "4. Copilot: pick the model in the task model-picker; commit copilot-setup-steps.yml to the DEFAULT branch."
-  log_dim "5. Keep the graph fresh after edits: graphify update ."
+  [ -n "${WANT_OPENSPEC:-}" ] && log_dim "5. Restart your agent, then plan the first sizable change: /openspec-propose \"<feature>\" (Codex: \$openspec-propose)."
+  [ -n "${WANT_GRAPHIFY:-}" ] && log_dim "6. Keep the graph fresh after edits: graphify update ."
   echo
   log_dim "To undo everything ai-dev-kit added here: $ADK_ROOT/uninstall.sh \"$TARGET_DIR\""
 }
@@ -216,16 +216,20 @@ main() {
     if is_dry; then log_info "[dry] configure Copilot (superpowers=${WANT_SUPERPOWERS:-no})"; else configure_copilot; fi
   fi
 
-  if [ -z "$NO_GRAPHIFY" ]; then
+  if [ -n "${WANT_PONYTAIL:-}" ]; then
+    if is_dry; then log_info "[dry] install ponytail plugin (headless)"; else install_ponytail; fi
+  fi
+
+  if [ -n "${WANT_OPENSPEC:-}" ]; then
+    if is_dry; then log_info "[dry] install OpenSpec CLI + openspec init"; else install_openspec; fi
+  fi
+
+  if [ -n "${WANT_GRAPHIFY:-}" ]; then
     if is_dry; then log_info "[dry] install graphify + build graph"; else install_graphify; fi
   fi
 
-  if [ -n "${WANT_JOURNAL:-}" ]; then
-    if is_dry; then log_info "[dry] build private-journal-mcp"; else install_journal || true; fi
-  fi
-
   if is_dry; then
-    log_info "[dry] scaffold AGENTS.md + per-agent config + slash commands${WANT_GREP_MCP:+ + Grep MCP}${WANT_JOURNAL:+ + journal MCP}${WANT_HOOKS:+ + hooks}"
+    log_info "[dry] scaffold AGENTS.md + per-agent config + slash commands + guides${WANT_HOOKS:+ + hooks}${WANT_PROCESS_HOOKS:+ + process-hooks}"
   else
     scaffold_project
   fi

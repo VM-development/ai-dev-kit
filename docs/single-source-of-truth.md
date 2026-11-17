@@ -24,7 +24,8 @@ To prefer a symlink instead, replace `CLAUDE.md` with `ln -s AGENTS.md CLAUDE.md
   in `.claude/settings.json` and `.codex/config.toml`, and the slash commands
   (`.claude/commands/*.md`, `.github/prompts/*.prompt.md`, and the user-global
   `~/.codex/prompts/*.md`).
-- **Generated, gitignored:** `graphify-out/`, `*.local.*`, `.claude/settings.local.json`.
+- **Generated, gitignored:** `.ai-dev-kit-manifest`, `.ai-dev-kit-config`, `*.local.*`,
+  `.claude/settings.local.json`, and `graphify-out/` (when graphify is enabled).
 
 Re-running `setup.sh` only touches its own managed blocks (marked
 `ai-dev-kit:<id>`) and backs up any pre-existing file once to `*.adk-bak`.

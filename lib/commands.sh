@@ -5,4 +5,9 @@
 _ADK_COMMANDS_SOURCED=1
 
 ADK_COMMANDS="pr-review progress-report deep-test repeatable-task security-audit report-html fill-agents update-tools \
-research plan-feature critique defend shard review-fresh ship-report verify-prod prepare execute verify-feature"
+review-fresh verify-feature"
+
+# Commands earlier kit versions installed and this one no longer ships (the delivery
+# process was replaced by OpenSpec + Superpowers). uninstall.sh and update.sh remove
+# these from already-bootstrapped projects.
+ADK_LEGACY_COMMANDS="research plan-feature critique defend prepare execute shard ship-report verify-prod review-all"

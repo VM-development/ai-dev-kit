@@ -4,8 +4,10 @@ last report.
 
 Gather facts first (don't speculate):
 - **Activity:** `git log` over the period, merged PRs, changed areas — what shipped vs. in progress.
-- **Architecture:** use `graphify query "..."` or read `graphify-out/GRAPH_REPORT.md`
-  for the god-nodes / key modules and any notable new cross-module connections.
+- **Architecture:** the key modules touched and any notable new cross-module connections.
+<!-- adk:graphify -->
+  (With a code graph: `graphify query "..."` or `graphify-out/GRAPH_REPORT.md` has them ready.)
+<!-- /adk:graphify -->
 - **Quality:** test status, coverage vs. the target in `AGENTS.md`, outstanding static-analysis findings.
 - **Open work:** open issues/PRs, recently added TODO/FIXME, known blockers.
 

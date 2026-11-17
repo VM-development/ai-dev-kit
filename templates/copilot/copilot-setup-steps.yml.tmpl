@@ -25,6 +25,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # OpenSpec CLI, so the agent can run `openspec validate` / `openspec list`
+      # (Node 22.12+ is OpenSpec's documented minimum).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - run: npm install -g @fission-ai/openspec@latest
+
       # TODO: install your toolchain + the static-analysis/test tools listed in
       # the Standards section of AGENTS.md so the agent can lint and run tests.
       #

@@ -4,9 +4,11 @@ feature in this repo. If empty, ask me what to target.
 Read this repo's `AGENTS.md` (Standards → Tests and Real device/environment) so your
 tests use the project's real test commands and device/environment script.
 
-**Step 1 — Map the surface.** Use `graphify query "what does __ARG__ interact with"`
-(or read the code) to enumerate inputs/outputs, side effects, dependencies, error
-paths, and mutated state. List them.
+**Step 1 — Map the surface.** Read the code to enumerate inputs/outputs, side
+effects, dependencies, error paths, and mutated state. List them.
+<!-- adk:graphify -->
+(With a code graph: `graphify query "what does __ARG__ interact with"` first.)
+<!-- /adk:graphify -->
 
 **Step 2 — Enumerate cases.** Produce a table covering: happy paths; boundary/edge
 values (empty, zero, max, off-by-one, unicode, very large); invalid inputs & expected

@@ -17,7 +17,7 @@ endpoints documented in OpenAPI, tests green, no new linter/type errors.
 Strict TypeScript (`strict: true`). No `any` without a `// reason:` comment. Pure
 functions in `src/services`; side effects only in routes/db. Errors as `AppError`.
 - Formatter / style command: `pnpm format`
-- Never commit secrets, generated artifacts, or `graphify-out/`.
+- Never commit secrets or generated artifacts.
 
 ### Commit messages
 Conventional Commits: `type(scope): summary` (feat, fix, chore, refactor, test, docs).
@@ -50,17 +50,16 @@ Validate against staging Postgres + a seeded tenant before merge.
 - Run: `./scripts/test-on-staging.sh`
 - Prerequisites: `STAGING_DATABASE_URL` set; VPN connected; `pnpm db:seed:staging` run once.
 
-## Development workflow
-1. Brainstorm/clarify → 2. Plan small steps → 3. TDD (Vitest) → 4. Debug to root
-cause → 5. Self-review the diff → 6. Run `pnpm verify` before declaring done.
+## Development workflow — how work is routed
+Work touching 3+ files, a schema, or the public API gets an **OpenSpec change**
+(`/openspec-propose`, review, `APPROVED.md`, `/openspec-apply-change`, archive last).
+Smaller work uses **Superpowers** alone. ponytail rules apply throughout; after
+implementation run `/verify-feature`. `openspec validate --all` must pass.
 
 ## Reusable commands
 `/pr-review <ref>`, `/progress-report <period>`, `/deep-test <target>`,
-`/repeatable-task <task>` (Codex: `/prompts:<name>`).
-
-## Codebase knowledge graph (graphify)
-Graph in `graphify-out/`. Use `graphify query "how does billing settlement work"`,
-`graphify path "InvoiceService" "PrismaClient"`. After changes: `graphify update .`.
+`/repeatable-task <task>`, `/security-audit <ref>`, `/report-html <topic>`,
+`/review-fresh <ref>`, `/verify-feature <ref>` (Codex: `/prompts:<name>`).
 
 ## Guardrails
 - No pushes/PRs/migrations without an explicit ask. Treat `src/db/migrations/` as append-only.

@@ -13,8 +13,10 @@ Prefer hard evidence (a real command in CI, a config file, actual commit history
 assumption.
 - **Stack & layout:** package manifests + lockfiles (`package.json`, `pyproject.toml`,
   `requirements.txt`, `Cargo.toml`, `go.mod`, `Gemfile`, `composer.json`, `pom.xml`,
-  `build.gradle`, `mix.exs`, `pubspec.yaml`), the directory tree, entry points. If a graphify
-  graph exists: `graphify query "what is this project and how is it structured"`.
+  `build.gradle`, `mix.exs`, `pubspec.yaml`), the directory tree, entry points.
+<!-- adk:graphify -->
+  If a graphify graph exists: `graphify query "what is this project and how is it structured"`.
+<!-- /adk:graphify -->
 - **Commands (strongest signal is CI):** `.github/workflows/*`, `Makefile`, `justfile`,
   `Taskfile*`, and `package.json` `scripts`. These give the real lint / type-check / test /
   build / format commands the project actually runs.
@@ -35,7 +37,7 @@ NOT leave a `{{...}}` or a `TODO` marker in the file.
 
 | Placeholder | Fill from |
 |---|---|
-| `{{PROJECT_OVERVIEW}}` | README, graphify summary, repo description |
+| `{{PROJECT_OVERVIEW}}` | README, repo description, entry points |
 | `{{TECH_STACK}}` | manifests, dir layout, entry points |
 | `{{CODE_STANDARDS}}` | lint/format config, `.editorconfig`, language version, observed style |
 | `{{FORMAT_COMMAND}}` | prettier/biome/ruff-format/gofmt/rustfmt script or CI step |

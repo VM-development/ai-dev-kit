@@ -7,7 +7,7 @@ Follow this repo's `AGENTS.md` -> **Output formats** for the required look and r
 
 **Step 1 - Get the content.** If __ARG__ is a file, read it. If it's a topic
 (e.g. "architecture overview", "this week's progress", "release notes"), gather facts
-first - `git log`, `graphify query "..."`, the code - and don't speculate. If it refers
+first - `git log`, the code - and don't speculate. If it refers
 to a report/plan you already produced this session, reuse that content.
 
 **Step 2 - Pick structure that fits.** From the Output-formats toolbox use only what aids

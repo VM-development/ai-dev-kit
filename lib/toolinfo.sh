@@ -13,33 +13,33 @@ _ti() {  # <what> <config/data> <common use>
 # tool_info <key> : print the blurb for a tool (no-op for unknown keys).
 tool_info() {
   case "$1" in
-    graphify)
-      _ti "code knowledge graph - semantic recall over THIS repo (query / path / explain)" \
-          "graph in graphify-out/ (gitignored); rebuild after edits: 'graphify update .'" \
-          "graphify query \"how does X work\"  - orient before editing, cheaper than grep" ;;
     superpowers)
       _ti "dev methodology - makes the agent brainstorm -> plan -> TDD -> review, not dump code" \
           "per-user Claude plugin (no project files); '/reload-plugins' or restart to activate" \
           "just ask for a feature; it clarifies + plans + writes tests first" ;;
-    grep)
-      _ti "search ~1M PUBLIC GitHub repos for real-world usage examples (not your code)" \
-          "remote MCP, no key; entry in .mcp.json / .codex/config.toml / .vscode/mcp.json; sends only your query" \
-          "ask: 'use grep to find real examples of <API>' - avoids hallucinated APIs" ;;
-    private-journal)
-      _ti "cross-session memory - records decisions/notes and recalls them in later sessions" \
-          "local stdio MCP (built once in ~/.ai-dev-kit-tools); journal in <project>/.private-journal (gitignored); on-device embeddings" \
-          "'record in your journal: ...'  then later  'what did we decide about ...'" ;;
+    ponytail)
+      _ti "minimal-code skill - laziest solution that works: YAGNI, stdlib/native first" \
+          "per-user plugin (Claude /plugin, codex plugin CLI); restart the agent to activate" \
+          "automatic on coding tasks; /ponytail-review a diff; /ponytail-audit the repo" ;;
+    openspec)
+      _ti "spec layer - change proposals with specs/design/tasks, validated + archived on disk" \
+          "openspec/ in the project + skills in .agents/skills/ (Claude links in .claude/skills/)" \
+          "/openspec-propose \"<feature>\" -> review -> /openspec-apply-change -> /openspec-archive-change (Codex: \$openspec-...)" ;;
+    graphify)
+      _ti "code knowledge graph - semantic recall over THIS repo (query / path / explain)" \
+          "graph in graphify-out/ (gitignored); rebuild after edits: 'graphify update .'" \
+          "graphify query \"how does X work\"  - orient before editing, cheaper than grep" ;;
     hooks)
       _ti "deterministic guardrails (Claude only) - block secret-file reads / dangerous shell commands" \
           ".claude/hooks/*.py + a PreToolUse 'hooks' block in .claude/settings.json" \
           "automatic - e.g. reading .env or 'rm -rf /' is denied with a message" ;;
     commands)
-      _ti "reusable slash commands incl. the delivery process (/prepare -> /execute -> /verify-feature)" \
+      _ti "reusable slash commands - reviews, tests, reports, AGENTS.md upkeep" \
           ".claude/commands/ (Claude) - ~/.codex/prompts/ (Codex, /prompts:NAME) - .github/prompts/ (Copilot IDE chat)" \
-          "/prepare \"<feature>\" - /security-audit (no API key) - /pr-review <PR#>; guide: docs/guides/develop-a-feature.md" ;;
+          "/verify-feature after coding - /security-audit (no API key) - /pr-review <PR#>; guide: docs/guides/develop-a-feature.md" ;;
     process-hooks)
-      _ti "delivery-process enforcement (Claude only) - rules, not advice" \
-          ".claude/hooks/process-gate.py (PreToolUse: no prod edits without a READY defense) + process-stop.py (Stop: no ending on a red build); state in docs/process/<branch>/" \
-          "automatic on process branches; inert elsewhere; escape hatch: ADK_PROCESS_OFF=1" ;;
+      _ti "process enforcement (Claude only) - rules, not advice" \
+          ".claude/hooks/process-gate.py (PreToolUse: no prod edits while the branch's OpenSpec change lacks APPROVED.md) + process-stop.py (Stop: no ending on a red build)" \
+          "automatic on branches with an openspec/changes/<branch>/ folder; inert elsewhere; escape hatch: ADK_PROCESS_OFF=1" ;;
   esac
 }

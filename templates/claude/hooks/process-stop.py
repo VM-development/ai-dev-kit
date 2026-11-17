@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""ai-dev-kit delivery-process stop gate (Stop hook).
+"""ai-dev-kit red-build stop gate (Stop hook).
 
-Refuses to end a session on a red build DURING process work. Reads the state file
-written by /execute and /verify-feature (docs/process/<branch>/.verify-state.json,
-{"tests": "green"|"red", ...}) — it never runs tests itself, so it is cheap on every
-Stop. Inert when: no state file for the current branch, tests are green,
-stop_hook_active is set (loop guard), or ADK_PROCESS_OFF=1. Fail-open on any error.
+Refuses to end the session while the branch's verification state says the tests
+are red. /verify-feature maintains openspec/changes/<branch>/.verify-state.json
+({"tests": "green"|"red"}); no state file (or no OpenSpec change for this
+branch) means no opinion — the hook is inert.
+
+Loop-guarded via stop_hook_active; ADK_PROCESS_OFF=1 disables it; fails open on
+any error.
 """
 import json
 import os
@@ -13,7 +15,7 @@ import subprocess
 import sys
 
 
-def main():
+def main() -> None:
     if os.environ.get("ADK_PROCESS_OFF") == "1":
         sys.exit(0)
     try:
@@ -33,22 +35,27 @@ def main():
         sys.exit(0)
     if not branch:
         sys.exit(0)              # detached HEAD or not a git repo -> inert
-    state_path = os.path.join(cwd, "docs", "process", branch, ".verify-state.json")
+    state_path = os.path.join(cwd, "openspec", "changes", branch, ".verify-state.json")
     try:
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
     except (OSError, ValueError):
-        sys.exit(0)              # no state -> not in process work -> inert
+        sys.exit(0)              # no state -> not in verified work -> inert
     if not isinstance(state, dict) or state.get("tests") != "red":
         sys.exit(0)
-    sys.stderr.write(
-        "[ai-dev-kit process] Tests are RED for '" + branch + "' per "
-        "docs/process/" + branch + "/.verify-state.json — don't stop on a red build. "
-        "Fix the failures (or record the honest state in verify.md); update the state "
-        "file to \"green\" after a passing run. Escape hatch: ADK_PROCESS_OFF=1.\n"
+    print(
+        "ai-dev-kit stop gate: the last /verify-feature run recorded RED tests "
+        f"(openspec/changes/{branch}/.verify-state.json). Fix the build or record "
+        "the honest state before stopping. Escape hatch: ADK_PROCESS_OFF=1.",
+        file=sys.stderr,
     )
     sys.exit(2)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        sys.exit(0)              # fail open

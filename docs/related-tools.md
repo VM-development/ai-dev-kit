@@ -1,21 +1,21 @@
 # Related tools — vetted catalog
 
-Tools in the spirit of **graphify** (codebase intelligence) and **Superpowers**
-(dev methodology) that fit ai-dev-kit's model: installable per agent
+Tools that fit ai-dev-kit's model: installable per agent
 (Claude Code / Codex / Copilot), cross-agent where possible.
 
-> Verified mid-2026 against primary sources (each tool's own repo / docs). The kit
-> already integrates [graphify](https://pypi.org/project/graphifyy/),
-> [Superpowers](https://github.com/obra/superpowers), and the
+> Verified against primary sources (each tool's own repo / docs). The kit's
+> defaults are [Superpowers](https://github.com/obra/superpowers) (workflow),
+> [ponytail](https://github.com/DietrichGebert/ponytail) (minimal code),
+> [OpenSpec](https://github.com/Fission-AI/OpenSpec) (spec layer), on the
 > [AGENTS.md](https://agents.md/) standard.
 
-**Now wired into setup as opt-in flags** (reversible via `uninstall.sh`):
-`--with-grep` (Grep MCP), `--with-journal` (private-journal),
-and `--with-hooks` (Claude guardrails); plus an always-installed cross-agent
-`/security-audit` command (no API key). **Context7** and **Serena** are *not* wired —
-add them manually if wanted. (Serena was evaluated and dropped: it overlaps graphify
-on references, and the uv+Python+per-language-LSP footprint wasn't worth it here.)
-Everything else below is reference/optional.
+**Wired into setup** (reversible via `uninstall.sh`): the three defaults above, the
+opt-in extras `--with-graphify` (code knowledge graph), `--with-hooks` (Claude
+guardrails), `--with-process-hooks` (OpenSpec approval + red-build gates), plus an
+always-installed cross-agent `/security-audit` command (no API key). **Context7**
+and **Serena** are *not* wired — add them manually if wanted. (Serena was evaluated
+and dropped: heavy uv+Python+per-language-LSP footprint. GitHub's spec-kit was
+replaced by OpenSpec as the spec layer.) Everything else below is reference/optional.
 
 **Fit legend:** ⭐ strong add · ◯ optional/opt-in · ⛔ skip (why).
 
@@ -23,9 +23,9 @@ Everything else below is reference/optional.
 
 | Tool | What it adds | Install | Agents |
 |---|---|---|---|
+| [OpenSpec](https://github.com/Fission-AI/OpenSpec) | Default spec layer (wired): change proposals with specs/design/tasks, `openspec validate`, archive-into-specs | installed by setup (`openspec init --tools <agents>`) | all (skills in `.agents/skills/`) |
 | [Context7 MCP](https://github.com/upstash/context7) | Up-to-date, version-specific library docs/API examples injected at runtime — kills outdated/hallucinated APIs | Remote MCP URL `https://mcp.context7.com/mcp` (no install) | all (MCP) |
-| [ponytail](https://github.com/DietrichGebert/ponytail) | Lazy-senior-dev skill: agent writes minimal code (YAGNI, stdlib/native first) — ~50% less code, stays safe. Complements Superpowers (methodology → less of it) | Plugin marketplace: `/plugin marketplace add DietrichGebert/ponytail` + `/plugin install ponytail@ponytail` (Claude; `codex`/`copilot` same subcommands) | all (plugin + `AGENTS.md`) |
-| [spec-kit](https://github.com/github/spec-kit) | Spec-driven development (GitHub, first-party): turn intent into spec → plan → tasks → implementation via `/speckit.*` commands + a project constitution | `uv tool install specify-cli --from git+https://github.com/github/spec-kit.git`, then `specify init . --integration <agent>` | all (`specify init`) |
+| [ponytail](https://github.com/DietrichGebert/ponytail) | Lazy-senior-dev skill: agent writes minimal code (YAGNI, stdlib/native first) — ~50% less code, stays safe. Complements Superpowers (methodology → less of it) | installed by setup by default (headless for Claude; codex plugin CLI) | all (plugin + `AGENTS.md`) |
 | [Serena](https://github.com/oraios/serena) *(not wired — removed)* | LSP-backed semantic symbol nav + precise cross-file edits (40+ langs) — live intelligence vs. graphify's static graph | manual: `uvx --from git+https://github.com/oraios/serena serena-mcp-server` as an MCP entry (heaviest: uv+Python+LSP) | all (MCP) |
 | [claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | Diff-aware semantic vuln scan on PRs (first-party) | GitHub Action `anthropics/claude-code-security-review` | CI (needs `CLAUDE_API_KEY`; local `/security-review` uses Max instead) |
 
@@ -37,14 +37,12 @@ Everything else below is reference/optional.
 | [Gitingest](https://github.com/coderamp-labs/gitingest) | Dump a *remote* GitHub repo into a prompt-friendly digest (graphify is local-only) | `pip install gitingest` → `gitingest <path-or-url>` |
 | [Probe](https://github.com/probelabs/probe) | Local, embedding-free on-demand AST block retrieval for very large repos | `npx -y @probelabs/probe@latest mcp` |
 | [CodeGraphContext](https://github.com/CodeGraphContext/CodeGraphContext) | Live MCP code-graph (tree-sitter) with file-watch re-index | `pip install codegraphcontext` → `codegraphcontext mcp setup` |
-| [Grep MCP](https://mcp.grep.app) (Vercel) | Search code across ~1M public GitHub repos ("how is lib X used in the wild") | `claude mcp add --transport http grep https://mcp.grep.app` (no key) |
 
 ## ◯ Cross-agent infrastructure (opt-in)
 
 | Tool | What it adds | Install |
 |---|---|---|
 | [rulesync](https://github.com/dyoshikawa/rulesync) | Generate/sync native rule + MCP + command files for 30+ tools from one source — could *replace* the kit's hand-wired fan-out | `npm i -g rulesync` → `rulesync generate` |
-| [GitHub Spec Kit](https://github.com/github/spec-kit) | Official spec-driven dev (constitution→specify→plan→tasks→implement) across ~37 agents | `uv tool install specify-cli --from git+https://github.com/github/spec-kit.git` |
 | [GitHub MCP Server](https://github.com/github/github-mcp-server) | Structured PR/issue/CI/security access from inside the agent (overlaps `gh`) | `claude mcp add github …` (needs PAT) or hosted remote |
 | [Anthropic official marketplace](https://github.com/anthropics/claude-plugins-official) | Curated Claude Code plugins (pr-review-toolkit, commit-commands, …) | auto-available; `/plugin install <name>@claude-plugins-official` (Claude only) |
 | [wshobson/agents](https://github.com/wshobson/agents) | Large multi-harness agent/skill marketplace; reimplements "one source → many agents" | `/plugin marketplace add wshobson/agents` (Claude/Codex/…) |
@@ -53,7 +51,6 @@ Everything else below is reference/optional.
 
 | Tool | What it adds | Install |
 |---|---|---|
-| [private-journal-mcp](https://github.com/obra/private-journal-mcp) | Private local agent journal with semantic recall (by the Superpowers author) | `--with-journal` clones+builds it once to `~/.ai-dev-kit-tools/` and launches `node …/dist/index.js`. **Don't** use `npx github:obra/private-journal-mcp` — it's GitHub-only + a `tsc` build, so it rebuilds on every launch and the MCP connection times out ("never surfaces"). |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Tri-agent cross-session memory (working/episodic/semantic); long-running server | `npm i -g @agentmemory/agentmemory` (pre-1.0) |
 | [mcp-memory-keeper](https://github.com/mkreyman/mcp-memory-keeper) | Session-continuity via SQLite (survive context resets) | `claude mcp add memory-keeper npx mcp-memory-keeper` |
 | [mem0](https://docs.mem0.ai/platform/mem0-mcp) | Long-term semantic memory layer (hosted `mcp.mem0.ai/mcp` or self-host OpenMemory) | needs `MEM0_API_KEY` — **not** the archived `mem0ai/mem0-mcp` repo |
@@ -86,6 +83,7 @@ Everything else below is reference/optional.
 - `pip install repomapper`, `brew install rulesync` — no such packages (use the installs above).
 
 ## Current wiring
-- **Wired (opt-in flags):** Grep MCP, private-journal, Claude hooks; always-on `/security-audit`.
-- **Not wired (add manually if wanted):** Context7 (one MCP entry; for fast-moving deps), Serena (overlaps graphify; heavy LSP footprint — removed).
+- **Wired (default):** Superpowers, ponytail, OpenSpec; always-on `/security-audit`.
+- **Wired (opt-in flags):** graphify (`--with-graphify`), Claude guardrail hooks (`--with-hooks`), process hooks (`--with-process-hooks`).
+- **Not wired (add manually if wanted):** Context7 (one MCP entry; for fast-moving deps), Serena (heavy LSP footprint — removed).
 - **Reference only:** the optional/skip tools above (Repomix, Gitingest, GitHub MCP, etc.).

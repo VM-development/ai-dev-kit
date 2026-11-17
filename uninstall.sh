@@ -4,9 +4,10 @@
 #
 #   - Restores any file the kit backed up to *.adk-bak (returns your original).
 #   - Removes files the kit created (precisely, from .ai-dev-kit-manifest).
-#   - Strips the kit's MCP entries (keeping your own) and guardrail-hook entries.
+#   - Strips legacy kit MCP entries (keeping your own) and guardrail-hook entries.
 #   - Removes the kit's managed .gitignore block (leaves your other entries).
 #   - Removes only the kit-created global Codex prompts (marker-checked); deletes graphify-out/.
+#   - Removes the OpenSpec skills the kit installed; openspec/ (YOUR specs) is never touched.
 #   - Optionally uninstalls Superpowers and graphify (global tools; off by default).
 #
 # Usage: ./uninstall.sh [TARGET_DIR] [options]
@@ -128,7 +129,7 @@ remove_project_files() {
     # No manifest = can't prove ownership. Only restore from backups; never blind-delete
     # a file the user may have authored (even kit-named command files can collide).
     local c
-    for c in $ADK_COMMANDS; do
+    for c in $ADK_COMMANDS $ADK_LEGACY_COMMANDS; do
       _restore_only ".claude/commands/$c.md"
       _restore_only ".github/prompts/$c.prompt.md"
     done
@@ -157,7 +158,7 @@ remove_graphify_out() {
 remove_codex_prompts() {
   local dir="${CODEX_HOME:-$HOME/.codex}/prompts" c abs bak
   [ -d "$dir" ] || return 0
-  for c in $ADK_COMMANDS; do
+  for c in $ADK_COMMANDS $ADK_LEGACY_COMMANDS; do
     abs="$dir/$c.md"; bak="$dir/$c.md.adk-bak"
     if [ -e "$bak" ]; then
       if is_dry; then log_info "[dry] restore codex prompt $c"; continue; fi
@@ -236,10 +237,31 @@ clean_gitignore() {
 cleanup_empty_dirs() {
   is_dry && return 0
   local d
-  for d in .claude/commands .claude/hooks .claude/agents .claude .codex \
-           .github/prompts .github/workflows .github docs/guides; do
+  for d in .claude/commands .claude/hooks .claude/agents .claude/skills .claude .codex \
+           .github/prompts .github/workflows .github docs/guides .agents/skills .agents; do
     rmdir "$TARGET_DIR/$d" 2>/dev/null || true
   done
+}
+
+# Remove the OpenSpec workflow skills the kit's `openspec init` installed (recorded in
+# .ai-dev-kit-config). openspec/ itself holds YOUR specs and changes - never touched;
+# nor is a skill folder with a user edit marker we can't verify, so plain rm of the
+# openspec-* skill folders + the per-tool links is the documented removal path.
+remove_openspec_skills() {
+  grep -qx 'OPENSPEC=1' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || return 0
+  local removed="" d
+  for d in "$TARGET_DIR/.agents/skills"/openspec-* "$TARGET_DIR/.claude/skills"/openspec-*; do
+    [ -e "$d" ] || continue
+    if is_dry; then log_info "[dry] remove ${d#"$TARGET_DIR"/}"; removed=1; continue; fi
+    rm -rf "$d"; removed=1
+  done
+  if [ -f "$TARGET_DIR/.agents/skills/.openspec-target" ]; then
+    if is_dry; then log_info "[dry] remove .agents/skills/.openspec-target"
+    else rm -f "$TARGET_DIR/.agents/skills/.openspec-target"; fi
+    removed=1
+  fi
+  [ -n "$removed" ] && ! is_dry && log_success "removed kit-installed OpenSpec skills (openspec/ kept - it holds your specs)"
+  return 0
 }
 
 remove_superpowers() {
@@ -290,11 +312,13 @@ main() {
   fi
 
   remove_hooks
-  remove_mcp
+  remove_mcp                 # legacy: kit versions before OpenSpec added MCP servers
+  remove_openspec_skills
   remove_project_files
   [ -n "$HAD_CODEX" ] && remove_codex_prompts || true
   remove_graphify_out
   clean_gitignore
+  is_dry || rm -f "$TARGET_DIR/.ai-dev-kit-config"
   cleanup_empty_dirs
   [ -n "$WITH_SUPERPOWERS" ] && remove_superpowers
   [ -n "$WITH_GRAPHIFY" ]    && remove_graphify_tool

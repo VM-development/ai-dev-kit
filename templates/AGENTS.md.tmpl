@@ -23,7 +23,7 @@ Follow these when writing code, committing, and opening PRs.
 <!-- Style, naming, file organization, error handling, language version, what to avoid. -->
 {{CODE_STANDARDS}}
 - Formatter / style command: `{{FORMAT_COMMAND}}`
-- Never commit secrets, generated artifacts, or `graphify-out/`.
+- Never commit secrets or generated artifacts.
 
 ### Commit messages
 <!-- e.g. Conventional Commits: type(scope): summary. Give an example. -->
@@ -60,20 +60,36 @@ merge, and any required approvals / CI gates. -->
 - Run on real device/environment: `{{REAL_DEVICE_TEST_SCRIPT}}`
 - Prerequisites: {{REAL_DEVICE_PREREQS}}
 
-## Development workflow
-Work in this order — do not skip ahead to coding:
-1. **Brainstorm / clarify** the goal and surface ambiguities; propose a short design.
-2. **Plan** the work as small, independently verifiable steps.
-3. **Test-driven**: write or update a failing test, make it pass, then refactor.
-4. **Debug systematically**: find the root cause; don't patch symptoms.
-5. **Self-review** the diff against the Standards above.
-6. **Verify**: run the tests/linters above and confirm the change actually works.
+## Development workflow — how work is routed
+Three tools divide the work; don't duplicate one with another.
 
-> If **Superpowers** is installed it enforces this workflow with dedicated skills.
-> The Copilot cloud agent can't run plugins, so the steps above are its canonical version.
-> For sizable features, the delivery-process commands run these steps with phase
-> boundaries and fresh review contexts: `/prepare` → `/execute` → `/verify-feature`
-> (see "Delivery process" below and `docs/delivery-process.md`).
+**Route by size.** Write an **OpenSpec change** only when the work touches 3+ files,
+a schema, or an API shared between platforms. Smaller work uses **Superpowers** alone
+(brainstorm → plan → TDD → review).
+
+**For OpenSpec changes:**
+- OpenSpec owns **proposal, design, and archive**: `/openspec-propose` (Codex:
+  `$openspec-propose`) creates `openspec/changes/<id>/` with `proposal.md`, `specs/`,
+  `design.md`, `tasks.md`. Review happens there. Superpowers brainstorming and
+  writing-plans must NOT create a second design doc or task list — plan from the
+  approved change folder and its `tasks.md`.
+- **Superpowers owns execution**: failing test first, review before commit, a
+  worktree per change. Implement with `/openspec-apply-change`, working through
+  `tasks.md`.
+- **Archive as the last step**: `/openspec-archive-change` moves the finished change
+  to `openspec/changes/archive/` and updates the main specs.
+- `openspec validate --all` must pass (CI runs it on spec changes).
+
+**ponytail rules apply throughout** implementation and review: the simplest solution
+that works — reuse what exists, stdlib/native before dependencies, no unrequested
+abstractions, shortest working diff.
+
+**After implementation**, run `/verify-feature` (reviews, tests, device run, docs —
+then a commit message and PR description, with nothing committed or pushed).
+
+> The Copilot cloud agent can't run plugins, so for it the Superpowers steps above
+> read as: clarify → plan small verifiable steps → failing test first → implement →
+> self-review against Standards → run the checks.
 
 ## Reusable commands
 ai-dev-kit installs these as native slash commands (where you enabled them):
@@ -87,15 +103,9 @@ ai-dev-kit installs these as native slash commands (where you enabled them):
 | `security-audit <ref>`    | security review of a diff/area (no API key) | `/security-audit` · `/prompts:security-audit` |
 | `report-html <topic/file>`| render a report/plan as a styled self-contained HTML file | `/report-html` · `/prompts:report-html` |
 | `fill-agents`             | fill this file's `{{…}}` placeholders from repo evidence | `/fill-agents` · `/prompts:fill-agents` |
-| `update-tools`            | upgrade installed tools + rebuild the code graph | `/update-tools` · `/prompts:update-tools` |
-
-### Delivery process (feature development)
-Happy path: `/prepare "<feature>"` → `/execute <slug>` → `/verify-feature <slug>`.
-Granular phases: `/research` · `/plan-feature` · `/critique` · `/defend` · `/shard` ·
-`/review-fresh` · `/ship-report` · `/verify-prod`. Artifacts live in
-`docs/process/<slug>/`; `/execute` is gated on a `Verdict: READY` defense. Reference:
-`docs/delivery-process.md`; guides: `docs/guides/develop-a-feature.md`,
-`docs/guides/test-a-feature.md`. e2e lanes use the Real device/environment section above.
+| `update-tools`            | upgrade the kit-installed tools | `/update-tools` · `/prompts:update-tools` |
+| `review-fresh <ref>`      | fresh-context verdict review of a diff | `/review-fresh` · `/prompts:review-fresh` |
+| `verify-feature <ref>`    | post-code verify: reviews ∥ tests ∥ device ∥ docs → commit msg + PR text | `/verify-feature` · `/prompts:verify-feature` |
 
 (Copilot prompt files work in IDE chat only — the Copilot cloud agent follows this file instead.)
 For Claude, the built-in `/security-review` also works on your Claude plan (no API key).
@@ -116,21 +126,15 @@ comparisons; `<progress>` or styled meters for any metric, score, or completion;
 for flows, architecture, or relationships; collapsible `<details>`, tabs, and copy-to-clipboard
 on code blocks; styled code blocks plus callout/admonition boxes for notes and warnings.
 
+<!-- adk:graphify -->
 ## Codebase knowledge graph (graphify)
 When a graph exists (`graphify-out/graph.json`):
 - "how does X work / what calls Y / trace this flow" → `graphify query "<question>"`
 - relationship between two things → `graphify path "<A>" "<B>"`
 - focus on one concept → `graphify explain "<concept>"`
 - Prefer these over broad grep/file dumps. After changing code, run `graphify update .`.
-
-## Optional tooling (use when configured)
-- **MCP servers** (if configured in `.mcp.json` / `.codex/config.toml` / `.vscode/mcp.json`):
-  Context7 for up-to-date library docs, Grep for real-world usage across public repos,
-  private-journal for cross-session memory.
-- **ponytail** (if installed): write the minimum code that works — reuse existing helpers,
-  reach for stdlib/native before new deps, one line before fifty. (YAGNI.)
-- **spec-kit** (if initialized): for a sizable feature, go spec-first —
-  `/speckit.specify` -> `/speckit.plan` -> `/speckit.tasks` -> `/speckit.implement`.
+- Never commit `graphify-out/` (generated, gitignored).
+<!-- /adk:graphify -->
 
 ## Guardrails
 - Don't push, open PRs, or run destructive commands unless explicitly asked.

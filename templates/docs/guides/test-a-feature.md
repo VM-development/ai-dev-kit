@@ -1,59 +1,53 @@
-# Guide — test a developed feature
+# How to test a developed feature
 
-`/verify-feature <slug>` is the single entry point after `/execute`. What it runs, in
-order:
+Run `/verify-feature <branch-or-change-id>` after implementation. This guide
+explains what it does and how to configure the lanes. The command is the single
+post-code pipeline: deterministic checks → parallel review lenses + test lanes →
+mechanical join → commit message + PR description (nothing committed or pushed).
 
-## Stage 0 — deterministic (before any model)
+## What runs
 
-Formatter, lint, type check, security scan — the commands from `AGENTS.md` → Standards
-→ Static analysis. Tool findings are free; no model time is spent on what a linter
-catches. Formatting is applied, not just reported.
+**Stage 0 — deterministic (always first).** The AGENTS.md Standards commands:
+formatter, lint, type check, security scan. Tool findings are free; model time is
+never spent on what a linter catches.
 
-## Stage 1 — parallel lanes
+**Stage 1 — parallel lanes.**
 
-| Lane | What | Fails when |
+| Lane | What it does | Needs |
 |---|---|---|
-| Review A | fresh-context review, top-tier model — full `/review-fresh` procedure | unmet criterion or blocker finding |
-| Review B | independent fresh review, mid-tier model (different blind spots) | same |
-| Review C | cross-vendor `codex exec` review (only if the Codex CLI is installed) | same |
-| Tests | the `AGENTS.md` test command + any other suites it names | red suite |
-| Device / e2e | the plan's e2e matrix rows on the real environment | red run — see below |
-| Docs | finds and applies documentation updates for the diff | — (its edits are re-reviewed in the join) |
+| Review lenses 1–9 | fresh-context subagents, one lens each: correctness, security, standards + criteria map, over-engineering (`/ponytail-review` when installed), hardware safety, test coverage, performance, rollback/ops, cross-vendor (`codex exec`) | nothing — lenses degrade to "skipped (reason)" when their tool is absent |
+| Tests | the `TEST_COMMAND` from AGENTS.md + any other suites it names | `TEST_COMMAND` filled in |
+| Device / e2e | runs `REAL_DEVICE_TEST_SCRIPT` when `REAL_DEVICE_PREREQS` are met | the Real device section of AGENTS.md (below) |
+| Docs | finds docs the diff makes wrong and applies the updates | nothing |
 
-Reviews receive **paths + acceptance criteria only** — never how the code was written.
-That isolation is why their verdicts mean something.
+**Stage 2 — join.** Findings grouped by `file:line`; agreement across independent
+lenses ranks first; disagreement with the cross-vendor lens is flagged, not
+averaged away. Verdict: `PASS` / `FIX NEEDED` (one fix round, then re-check) /
+`NEEDS_HUMAN`. With an OpenSpec change folder, `verify.md` and
+`.verify-state.json` land there — the Stop hook (if enabled) refuses to end the
+session on `"tests": "red"`.
 
-## The e2e lane is driven by AGENTS.md → Real device / environment
+**Stage 3 — on PASS:** `commit-message.md` + `pr-description.md` are written per
+your AGENTS.md standards. Committing/pushing/PR stays with you.
 
-- `REAL_DEVICE_PREREQS` — checked first; unmet prereqs are listed and the lane is
-  recorded as `skipped (prereqs unmet)`.
-- `REAL_DEVICE_TEST_SCRIPT` — the command actually run for the e2e rows.
-- `REAL_DEVICE_NOTES` — how to interpret the environment (device, emulator, staging).
+## Configure real-device / e2e testing
 
-Fill these placeholders (or run `/fill-agents`) before expecting e2e results. An
-unconfigured lane reports **skipped, with the reason** — it never silently passes.
+Fill the **Real device / environment** section of `AGENTS.md`:
 
-## Stage 2 — join and verdict
+- `REAL_DEVICE_NOTES` — what the device/environment is (hardware, emulator,
+  staging URL, device farm) and anything an agent must know about it. The
+  hardware-safety review lens activates only when this is filled.
+- `REAL_DEVICE_TEST_SCRIPT` — one command that runs the e2e suite there, e.g.
+  `./scripts/e2e-device.sh` or `maestro test flows/`.
+- `REAL_DEVICE_PREREQS` — what must be true for the script to work (device
+  connected, simulator booted, staging reachable, secrets present).
 
-Review findings merge mechanically: grouped by `file:line`; a finding two independent
-reviewers hit ranks first; cross-vendor disagreement is flagged as the most
-informative line. Test/device results attach to their test-matrix rows, each labeled
-**ran against a running app** vs **unit-only**. Verdict in `verify.md`:
+The lane checks prereqs first and reports `skipped (<reason>)` when they're not
+met — a skipped lane is visible in the verdict, never silently green.
 
-- `PASS` → finishing step runs (below).
-- `FIX NEEDED` → one TDD fix round, affected lanes re-run once, then re-verdict.
-- `NEEDS_HUMAN` → open findings listed; nothing further happens without you.
+## Deeper testing
 
-## Stage 3 — finishing (PASS only)
-
-- `docs/process/<slug>/commit-message.md` — per the commit standard, for whatever the
-  verify stage changed (formatting, docs, fix round). **Nothing is committed.**
-- `docs/process/<slug>/pr-description.md` — per the PR format, from the actual diff,
-  naming which matrix rows ran at which layer. **No PR is opened, nothing pushed.**
-
-## Other testing commands
-
-- `/deep-test <target>` — design a full testing algorithm for one module (case table,
-  invariants, property-based ideas) — deeper than the verify lanes.
-- `/verify-prod <slug>` — after deploying: re-run e2e + failure rows read-only against
-  production and journal every fail with the plan assumption that produced it.
+For a target that needs its own test design (a parser, a money path, a protocol),
+run `/deep-test <target>`: it enumerates the case matrix (boundaries, invalid
+inputs, concurrency, failure injection), picks a technique per case, implements
+the tests in your framework, and runs them — including real-device rows.

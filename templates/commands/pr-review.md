@@ -16,8 +16,11 @@ Review the diff in priority order:
 4. **Design / maintainability** — duplication, unclear naming, missing tests.
 
 For each finding record: `file:line`, **severity** (blocker / major / minor / nit),
-what's wrong, and a concrete fix. Use `graphify query`/`graphify path` to confirm
-how changed code is actually used before flagging.
+what's wrong, and a concrete fix. Confirm how changed code is actually used (read
+the callers) before flagging.
+<!-- adk:graphify -->
+(With a code graph: `graphify query`/`graphify path` to confirm usage faster.)
+<!-- /adk:graphify -->
 
 ## Mode B — Re-review (false-positive pass)
 Adversarially re-check your *own* Mode A findings. For each, try to refute it:
