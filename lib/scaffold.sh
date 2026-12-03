@@ -366,6 +366,7 @@ scaffold_hooks() {
   fi
   for f in guard-bash.py guard-paths.py; do
     rel=".claude/hooks/$f"
+    if _removed_by_you "$rel"; then continue; fi
     if [ -z "${WANT_HOOKS:-}" ] && ! { _kit_owns "$rel" && [ -f "$TARGET_DIR/$rel" ]; }; then continue; fi
     should_write "$TARGET_DIR/$rel" "$rel" || continue   # yours once edited
     mkdir -p "$TARGET_DIR/.claude/hooks"
@@ -698,6 +699,8 @@ scaffold_project() {
     local cc=".codex/config.toml"
     if [ -f "$TARGET_DIR/$cc" ] && _kit_owns "$cc"; then
       _refresh_owned "$cc" _refresh_codex_model
+    elif _removed_by_you "$cc"; then
+      :
     elif [ -z "${CODEX_MODEL:-}" ]; then
       :     # update.sh names no model: a config.toml that is not there is setup.sh's to write
     elif should_write "$TARGET_DIR/$cc" "$cc"; then

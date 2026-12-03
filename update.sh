@@ -264,7 +264,7 @@ if [ -f "$MANIFEST" ]; then
     case ",$SETUP_AGENTS," in *,copilot,*) EN_COPILOT=1 ;; esac
   else                                            # an older kit recorded none: read them off its files
     if grep -qE '^(CLAUDE\.md$|\.claude/)' "$MANIFEST"; then EN_CLAUDE=1; fi
-    if grep -qx '.codex/config.toml' "$MANIFEST" && [ -f "$TARGET_DIR/.codex/config.toml" ]; then EN_CODEX=1; fi
+    if grep -qx '.codex/config.toml' "$MANIFEST"; then EN_CODEX=1; fi
     if grep -qE '^\.github/(copilot-instructions\.md$|prompts/)' "$MANIFEST"; then EN_COPILOT=1; fi
   fi
   if is_dry; then

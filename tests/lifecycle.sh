@@ -539,6 +539,13 @@ mv "$T9z/.aside/guides" "$T9z/docs/guides"; mv "$T9z/.aside/fill-agents.md" "$T9
 check "update.sh keeps the record of kit files that are absent for now" "[ \"$before\" = \"\$(grep '^sum ' '$T9z/.ai-dev-kit-config' | cksum)\" ]"
 WANT_GRAPHIFY=1 scaffold "$T9z"
 check "... so they are still the kit's when they are back" "grep -qi graphify '$T9z/.claude/commands/fill-agents.md' && ! grep -q '^sum edited' '$T9z/.ai-dev-kit-config'"
+T9a="$(newdir)"; WANT_HOOKS=1 scaffold "$T9a"; cp "$T9a/.ai-dev-kit-manifest" "$ROOT/manifest.before"
+mkdir "$T9a/.aside"; for p in .claude .codex .github docs AGENTS.md CLAUDE.md; do mv "$T9a/$p" "$T9a/.aside/"; done   # a branch with none of the kit's files
+update "$T9a" --yes
+for p in .claude .codex .github docs AGENTS.md CLAUDE.md; do rm -rf "${T9a:?}/$p"; mv "$T9a/.aside/$p" "$T9a/$p"; done; rmdir "$T9a/.aside"
+check "update.sh on a branch without the kit's files forgets none of them" "cmp -s '$ROOT/manifest.before' '$T9a/.ai-dev-kit-manifest'"
+uninstall "$T9a" --yes
+check "... so uninstall still removes them all" "[ ! -e '$T9a/.claude/hooks/guard-bash.py' ] && [ ! -e '$T9a/.codex/config.toml' ] && [ ! -e '$T9a/docs/guides' ]"
 T9s="$(newdir)"; mkdir -p "$T9s/.claude"          # committed by a team: already says off, laid out its own way
 printf '{ "permissions": {"allow": []},\n      "env": {"PONYTAIL_DEFAULT_MODE": "off", "TZ": "UTC"} }\n' > "$T9s/.claude/settings.json"
 before="$(cksum < "$T9s/.claude/settings.json")"
@@ -853,6 +860,9 @@ TL4="$(newdir)"; legacy "$TL4"                  # ... upgraded by update.sh inst
 update "$TL4" --yes
 check "update.sh: the same refresh, for all three agents" "refreshed '$TL4'"
 check "update.sh: retired hooks gone"       "[ ! -e '$TL4/.claude/hooks/process-gate.py' ] && ! grep -q 'process-' '$TL4/.claude/settings.json'"
+TLx="$(newdir)"; legacy "$TLx"; mkdir "$TLx/.aside"; mv "$TLx/.codex" "$TLx/.aside/"   # ... first updated where its Codex config is absent
+update "$TLx" --yes; mv "$TLx/.aside/.codex" "$TLx/.codex"; rmdir "$TLx/.aside"
+check "update.sh reads an older kit's agents off its manifest, not off what is there today" "grep -qx 'AGENTS=claude,codex,copilot' '$TLx/.ai-dev-kit-config' && grep -qx '.codex/config.toml' '$TLx/.ai-dev-kit-manifest'"
 check "update.sh: the Codex config keeps its model" "grep -qx 'model = \"gpt-5.5\"' '$TL4/.codex/config.toml'"
 before="$(snapshot "$TL4")"; update "$TL4" --yes
 check "update.sh: the run after changes nothing" "[ \"\$before\" = \"\$(snapshot '$TL4')\" ]"
