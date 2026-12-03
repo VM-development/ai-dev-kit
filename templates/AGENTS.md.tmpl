@@ -60,36 +60,53 @@ merge, and any required approvals / CI gates. -->
 - Run on real device/environment: `{{REAL_DEVICE_TEST_SCRIPT}}`
 - Prerequisites: {{REAL_DEVICE_PREREQS}}
 
-## Development workflow — how work is routed
-Three tools divide the work; don't duplicate one with another.
+### Hardware safety
+<!-- Rules that hold in every lane, experiments included, whenever real hardware or a live
+environment is touched: what to confirm first (which device is connected), what cannot be
+undone, what must never be released from an experiment branch. Write "N/A" when the
+project touches neither. -->
+{{HARDWARE_SAFETY}}
 
-**Route by size.** Write an **OpenSpec change** only when the work touches 3+ files,
-a schema, or an API shared between platforms. Smaller work uses **Superpowers** alone
-(brainstorm → plan → TDD → review).
+## Development workflow
+With Claude Code, `CLAUDE.md` holds the full workflow and names the Superpowers skill for
+each step. Below are the same four lanes in plain steps, for agents that cannot run those
+plugins (Codex, Copilot), and the project lists every agent needs.
 
-**For OpenSpec changes:**
-- OpenSpec owns **proposal, design, and archive**: `/openspec-propose` (Codex:
-  `$openspec-propose`) creates `openspec/changes/<id>/` with `proposal.md`, `specs/`,
-  `design.md`, `tasks.md`. Review happens there. Superpowers brainstorming and
-  writing-plans must NOT create a second design doc or task list — plan from the
-  approved change folder and its `tasks.md`.
-- **Superpowers owns execution**: failing test first, review before commit, a
-  worktree per change. Implement with `/openspec-apply-change`, working through
-  `tasks.md`.
-- **Archive as the last step**: `/openspec-archive-change` moves the finished change
-  to `openspec/changes/archive/` and updates the main specs.
-- `openspec validate --all` must pass (CI runs it on spec changes).
+Pick the lane before starting and say so in one line ("Lane: small, because ..."), then
+proceed without asking. If the request names a lane, use that one. If the work turns out
+to be bigger than its lane, stop and say so.
 
-**ponytail rules apply throughout** implementation and review: the simplest solution
-that works — reuse what exists, stdlib/native before dependencies, no unrequested
-abstractions, shortest working diff.
+| Lane | Use for | Steps |
+|---|---|---|
+| Small | Bug fix, UI, styling or copy change, small refactor, dependency bump: one area, about three files or fewer | Read the code involved, write a failing test first where the logic is testable, make the change, run the relevant tests and lint, re-read the diff |
+| Medium | A contained behaviour change in one area that follows existing patterns | Agree a short design in chat (no design doc, no plan file); implement test-first in one session; run the checks; review the diff against Standards and for over-engineering |
+| Large | A new capability, a `docs/roadmap.md` feature, or any change to a contract listed below | `openspec new change <id>` on branch `feat/<id>`; write `design.md` and the spec delta (`specs/<capability>/spec.md`) in `openspec/changes/<id>/`; `openspec validate <id> --strict`; the user approves both before any code; write the plan as `tasks.md` there; implement test-first; review the whole branch, then for over-engineering and security; `openspec archive <id> --yes` on the branch before the PR |
+| Experiment | Only when asked: "experiment", "spike", "try both", "compare" | Throwaway `exp/<topic>` branches, never merged; no spec, no required reviews; record the outcome as a row in `docs/decisions/DECISIONS.md`, then build the winner in the lane its size calls for |
 
-**After implementation**, run `/verify-feature` (reviews, tests, device run, docs —
-then a commit message and PR description, with nothing committed or pushed).
+### Contracts
+A change to any of these is a large-lane change, however small the diff.
+<!-- What other code, other teams or stored data depend on: public or wire APIs, file and
+message formats, database schema, auth model, deploy or release flow. -->
+{{LARGE_CHANGE_CONTRACTS}}
 
-> The Copilot cloud agent can't run plugins, so for it the Superpowers steps above
-> read as: clarify → plan small verifiable steps → failing test first → implement →
-> self-review against Standards → run the checks.
+### Risk areas
+A change that touches any of these gets a code review and a security review, whatever
+its lane.
+<!-- Where a mistake is expensive: auth and sessions, payments, data migrations, the deploy
+or release path, anything written to a real device. -->
+{{RISK_AREAS}}
+
+### Rules for the small, medium and large lanes
+- **Keep the main spec true.** `openspec/specs/` says what the system does today. If a
+  small or medium change alters behaviour described there, edit that spec in the same PR;
+  no change folder. After any spec edit `openspec validate --all --strict` must pass; CI
+  runs the same check.
+- **Before the PR:** the checks in `docs/guides/test-a-feature.md` pass; this work's
+  decisions are appended to `docs/decisions/DECISIONS.md`; a `docs/roadmap.md` feature the
+  work advances gets its new status and a link; the PR template's checklist is filled in.
+- **Security review** means `/security-review` in Claude Code and `/security-audit`
+  elsewhere.
+- No `/openspec-*` skill is part of this workflow. Use the `openspec` CLI commands above.
 
 ## Reusable commands
 ai-dev-kit installs these as native slash commands (where you enabled them):
@@ -105,7 +122,7 @@ ai-dev-kit installs these as native slash commands (where you enabled them):
 | `fill-agents`             | fill this file's `{{…}}` placeholders from repo evidence | `/fill-agents` · `/prompts:fill-agents` |
 | `update-tools`            | upgrade the kit-installed tools | `/update-tools` · `/prompts:update-tools` |
 | `review-fresh <ref>`      | fresh-context verdict review of a diff | `/review-fresh` · `/prompts:review-fresh` |
-| `verify-feature <ref>`    | post-code verify: reviews ∥ tests ∥ device ∥ docs → commit msg + PR text | `/verify-feature` · `/prompts:verify-feature` |
+| `verify-feature <ref>`    | optional deeper pass after coding: reviews ∥ tests ∥ device ∥ docs → commit msg + PR text | `/verify-feature` · `/prompts:verify-feature` |
 
 (Copilot prompt files work in IDE chat only — the Copilot cloud agent follows this file instead.)
 For Claude, the built-in `/security-review` also works on your Claude plan (no API key).

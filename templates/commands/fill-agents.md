@@ -4,6 +4,13 @@ the current repo).
 
 ## 0. Preflight
 - Find `AGENTS.md` at the repo root. If it doesn't exist, stop and say so.
+- If it has no `### Contracts`, `### Risk areas` or `### Hardware safety` heading, it was
+  written by hand or by an older ai-dev-kit, and the workflow in `CLAUDE.md` refers to
+  sections it does not have. Add them from the kit's template
+  (`~/.ai-dev-kit/templates/AGENTS.md.tmpl`): its "Development workflow" section replaces
+  an old "Development workflow — how work is routed" section, and "Hardware safety" goes
+  after "Real device / environment". Then fill their placeholders as below. Say in the
+  step-5 report that you did this.
 - If it has no `{{` tokens left, report "AGENTS.md is already filled" and skip to step 4 —
   the Copilot YAML may still need filling.
 - Read-only until step 3. Never commit, push, or add dependencies.
@@ -28,7 +35,12 @@ assumption.
 - **Conventions:** `git log --oneline -100` (Conventional Commits or another pattern?),
   `.github/PULL_REQUEST_TEMPLATE.md`, `CONTRIBUTING.md`, `CODEOWNERS`, `README`.
 - **Real device / env:** `Dockerfile`, `docker-compose*`, `fastlane/`, an Xcode/Android/
-  Flutter project, `.env.example`, staging config.
+  Flutter project, `.env.example`, staging config; flashing or provisioning scripts and
+  any "don't brick it" notes in the device docs.
+- **Contracts and risk areas:** API and protocol definitions (`openapi.*`, `*.proto`,
+  GraphQL schemas), database schema and migration folders, auth and session code, payment
+  code, deploy and release scripts and CI jobs, `SECURITY.md`, and `CODEOWNERS` (a path
+  with required reviewers is a strong risk signal).
 
 ## 2. Fill every placeholder — best guess, no gaps
 Replace each `{{...}}` below with a concrete value. If evidence is thin, still write your best
@@ -54,6 +66,9 @@ NOT leave a `{{...}}` or a `TODO` marker in the file.
 | `{{REAL_DEVICE_NOTES}}` | Docker/compose/fastlane/mobile project — or "N/A (pure library/CLI)" |
 | `{{REAL_DEVICE_TEST_SCRIPT}}` | the command to run there, else "N/A" |
 | `{{REAL_DEVICE_PREREQS}}` | required SDKs/emulators/env, else "N/A" |
+| `{{HARDWARE_SAFETY}}` | what to confirm before touching a device or a live environment, what cannot be undone, what is never released from an experiment branch — from flashing/provisioning scripts, device docs, runbooks; else "N/A" |
+| `{{LARGE_CHANGE_CONTRACTS}}` | a short bullet list of what others depend on: public/wire APIs, file and message formats, database schema, auth model, deploy or release flow — each with its path |
+| `{{RISK_AREAS}}` | a short bullet list of where a mistake is expensive: auth/sessions, payments, migrations, the deploy path, device writes, CODEOWNERS-protected paths — each with its path |
 | `{{EXTRA_GUARDRAILS}}` | repo-specific (generated dirs, migrations, don't-touch paths), else a minimal default |
 
 Keep each value tight and factual — every agent reads this file on every task. Do not touch
