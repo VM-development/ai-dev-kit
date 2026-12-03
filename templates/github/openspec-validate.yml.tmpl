@@ -1,17 +1,19 @@
-# Deterministic spec check (installed by ai-dev-kit): validates OpenSpec changes and
-# specs whenever they are touched. `openspec validate` exits 1 on structural issues,
-# which fails the job. Runs only when openspec/ files change, so it costs nothing
-# on ordinary code PRs.
+# Spec check, installed by ai-dev-kit: fails when openspec/ no longer validates.
+# The OpenSpec version is pinned, so an upstream release cannot turn this red, and it is
+# the version ai-dev-kit installs on developer machines. To move it, re-run the kit
+# with --openspec-version=<new>.
 name: OpenSpec Validate
 
 on:
   pull_request:
     paths:
       - "openspec/**"
+      - ".github/workflows/openspec-validate.yml"
   push:
-    branches: [main]
+    branches: ["@@ADK_DEFAULT_BRANCH@@"]
     paths:
       - "openspec/**"
+      - ".github/workflows/openspec-validate.yml"
 
 jobs:
   openspec-validate:
@@ -21,10 +23,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      # Standalone OpenSpec binary: one checksummed file, no Node version to keep in step.
-      - name: Install OpenSpec
-        shell: bash            # explicit bash runs with pipefail: a failed download fails here
-        run: |
-          curl -fsSL https://openspec.dev/cli/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: openspec validate --all --no-interactive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g @fission-ai/openspec@@@ADK_OPENSPEC_VERSION@@
+      - run: openspec validate --all --strict --no-interactive

@@ -231,17 +231,15 @@ resolve_graphify() {
 
 # Record what later runs and scripts need (project-local, gitignored).
 #   GRAPHIFY=1  graphify is enabled here (update.sh upgrades it and rebuilds the graph).
-#   OPENSPEC=1  the kit's `openspec init` put the OpenSpec skills here, so uninstall
-#               removes them. Not set for a project that already had them - its own, or
-#               a teammate's clone of committed ones. Sticky: a later run where init
-#               didn't happen (offline, --no-openspec) must not forget it.
+#   OPENSPEC=1  an older kit version put the /openspec-* skills into this project, so
+#               uninstall removes them. This version installs no skills and never sets
+#               it; it only carries the line forward.
 #   sum <cksum> <path>  a file in the manifest, as the kit last wrote it. One written in
 #               this run gets a fresh checksum; one that was kept carries its old line,
 #               so a file you changed keeps counting as changed.
 config_step() {
-  local cfg="$TARGET_DIR/.ai-dev-kit-config" rel
-  local owned="${ADK_OPENSPEC_OWNED:-}"
-  if [ -z "$owned" ] && grep -qx 'OPENSPEC=1' "$cfg" 2>/dev/null; then owned=1; fi
+  local cfg="$TARGET_DIR/.ai-dev-kit-config" rel owned=""
+  if grep -qx 'OPENSPEC=1' "$cfg" 2>/dev/null; then owned=1; fi
   {
     echo "GRAPHIFY=${WANT_GRAPHIFY:+1}"
     echo "OPENSPEC=${owned:+1}"
@@ -342,16 +340,37 @@ scaffold_docs() {
   return 0
 }
 
-# Deterministic spec check: a CI workflow that runs `openspec validate` whenever specs
-# or changes are touched. Only written when the kit ran `openspec init` here.
-scaffold_openspec_ci() {
-  [ -n "${ADK_OPENSPEC_DONE:-}" ] || return 0
+# The branch a push-triggered check belongs on: the remote's default branch, else the
+# usual names, else the branch a brand-new repository starts on.
+_default_branch() {
+  local b
+  if b="$(git -C "$TARGET_DIR" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"; then
+    echo "${b#origin/}"; return 0
+  fi
+  for b in main master; do
+    if git -C "$TARGET_DIR" show-ref --verify --quiet "refs/heads/$b" 2>/dev/null; then echo "$b"; return 0; fi
+  done
+  git -C "$TARGET_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo main
+}
+
+# OpenSpec, when the kit initialised it in this run (or already owns the check):
+#   - openspec/config.yaml: the workflow's rules, written over the default of a folder
+#     `openspec init` just created. A config.yaml that was already there is the project's
+#     and is never touched - nor is this one on a later run. It is not recorded in the
+#     manifest: openspec/ holds your specs, and uninstall leaves all of it.
+#   - the CI check: `openspec validate --all --strict` at the pinned version, whenever
+#     openspec/ or the workflow file changes.
+scaffold_openspec() {
+  if [ -n "${ADK_OPENSPEC_FRESH:-}" ]; then
+    cp "$ADK_ROOT/templates/openspec/config.yaml" "$TARGET_DIR/openspec/config.yaml"
+    log_success "OpenSpec rules -> openspec/config.yaml (specs say what works today; no proposal.md)"
+  fi
   local rel=".github/workflows/openspec-validate.yml"
+  if [ -z "${ADK_OPENSPEC_DONE:-}" ] && ! _kit_owns "$rel"; then return 0; fi
   should_write "$TARGET_DIR/$rel" "$rel" || return 0
-  mkdir -p "$TARGET_DIR/.github/workflows"
-  cp "$ADK_ROOT/templates/github/openspec-validate.yml.tmpl" "$TARGET_DIR/$rel"
+  render_template "$ADK_ROOT/templates/github/openspec-validate.yml.tmpl" "$TARGET_DIR/$rel"
   record_manifest "$rel"
-  log_success "OpenSpec CI check -> $rel (openspec validate on spec changes)"
+  log_success "OpenSpec CI check -> $rel (openspec@${ADK_OPENSPEC_VERSION:-?} validate --all --strict)"
   return 0
 }
 
@@ -436,7 +455,8 @@ scaffold_project() {
   : "${PROJECT_NAME:=$(basename "$TARGET_DIR")}"
   : "${ADK_DATE:=$(date +%Y-%m-%d)}"
   : "${ON_CONFLICT:=prompt}"
-  export PROJECT_NAME ADK_DATE ON_CONFLICT
+  : "${ADK_DEFAULT_BRANCH:=$(_default_branch)}"
+  export PROJECT_NAME ADK_DATE ON_CONFLICT ADK_DEFAULT_BRANCH
 
   _load_prior_manifest
   resolve_graphify
@@ -506,8 +526,8 @@ scaffold_project() {
   # 5. Reusable commands (native slash commands per enabled tool) + guides
   scaffold_commands
   scaffold_docs
-  # 5b. OpenSpec CI validate workflow (when the kit initialized OpenSpec here)
-  scaffold_openspec_ci
+  # 5b. OpenSpec rules + CI check (when the kit initialized OpenSpec here)
+  scaffold_openspec
 
   # 6. Optional Claude hooks, gated by WANT_* flags
   scaffold_extras

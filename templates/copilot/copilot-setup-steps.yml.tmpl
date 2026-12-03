@@ -26,12 +26,13 @@ jobs:
       - uses: actions/checkout@v4
 
       # OpenSpec CLI, so the agent can run `openspec validate` / `openspec list`.
-      # Standalone binary: one checksummed file, no Node version to keep in step.
+      # Standalone binary: one checksummed file, no Node version to keep in step. The
+      # version is the one the OpenSpec CI check pins - keep the two the same.
       # Delete these two steps if the project does not use OpenSpec.
       - name: Install OpenSpec
         shell: bash            # explicit bash runs with pipefail: a failed download fails here
         run: |
-          curl -fsSL https://openspec.dev/cli/install.sh | sh
+          curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION=@@ADK_OPENSPEC_VERSION@@ sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: openspec --version
 

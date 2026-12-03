@@ -1,0 +1,10 @@
+schema: spec-driven
+
+context: |
+  Project rules, stack and commands are in AGENTS.md.
+  The workflow is in CLAUDE.md, with a short version in AGENTS.md for other agents.
+  design.md is written by superpowers:brainstorming and tasks.md by
+  superpowers:writing-plans; changes carry no proposal.md.
+  Specs describe observable behaviour that works today. Planned features stay in
+  docs/roadmap.md until work on them starts.
+  docs/decisions/DECISIONS.md is binding: check it before specifying an area.

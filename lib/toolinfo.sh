@@ -22,9 +22,9 @@ tool_info() {
           "per-user plugin, installed through each agent's plugin CLI; restart the agent to activate" \
           "automatic on coding tasks; /ponytail-review a diff; /ponytail-audit the repo; /ponytail off" ;;
     openspec)
-      _ti "spec layer - change proposals with specs/design/tasks, validated + archived on disk" \
-          "openspec/ in the project + skills in .agents/skills/ (Claude links in .claude/skills/)" \
-          "/openspec-explore to think it through; /openspec-propose \"<feature>\" -> review -> /openspec-apply-change -> /openspec-archive-change (Codex: \$openspec-...)" ;;
+      _ti "the main spec (what the system does today) + a record of each large change" \
+          "openspec/specs/ + openspec/changes/<id>/ in the project; the CLI only, at the version the CI check pins" \
+          "openspec new change <id> -> design.md, spec delta, tasks.md -> openspec validate <id> --strict -> openspec archive <id> --yes" ;;
     graphify)
       _ti "code knowledge graph - semantic recall over THIS repo (query / path / explain)" \
           "graph in graphify-out/ (gitignored); rebuild after edits: 'graphify update .'" \

@@ -44,7 +44,8 @@ render_template() {
   tmp="$(mktemp)"
   trap 'rm -f "$tmp" "$tmp.new"' RETURN
   cp "$src" "$tmp"
-  for v in PROJECT_NAME CLAUDE_MODEL CODEX_MODEL CODEX_REASONING ADK_DATE; do
+  for v in PROJECT_NAME CLAUDE_MODEL CODEX_MODEL CODEX_REASONING ADK_DATE \
+           ADK_OPENSPEC_VERSION ADK_DEFAULT_BRANCH; do
     val="${!v:-}"
     # Escape chars that are special on the replacement side of sed s|...|...|
     esc="$(printf '%s' "$val" | sed -e 's/[\\&|]/\\&/g')"

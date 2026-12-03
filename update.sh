@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
-# ai-dev-kit update - upgrade the tools ai-dev-kit installs, refresh OpenSpec's
-# project files, and clean up anything a previous kit version left behind.
+# ai-dev-kit update - bring the tools ai-dev-kit installs up to date and clean up
+# anything a previous kit version left behind.
 #
 #   ~/.ai-dev-kit/update.sh [TARGET_DIR]
 #
-# Only upgrades what's actually installed (detected on PATH): the OpenSpec CLI,
-# graphify where enabled, and the Claude Code plugins (Superpowers, ponytail) through
-# `claude plugin update`. Codex / Copilot CLI plugins update inside those agents.
+# Only touches what's actually installed (detected on PATH): the OpenSpec CLI, which
+# moves to the version the kit pins (never "latest" - it has to match the project's CI
+# check); graphify where enabled; and the Claude Code plugins (Superpowers, ponytail)
+# through `claude plugin update`. Codex / Copilot CLI plugins update inside those agents.
 # This does NOT touch the kit's own scaffolded files or re-run setup - use setup.sh
 # for that.
 #
@@ -19,23 +20,29 @@ export ADK_ROOT
 TARGET_DIR="$(pwd)"
 DRY_RUN=""; ASSUME_YES=""
 
+# shellcheck source=/dev/null
+. "$ADK_ROOT/lib/install_openspec.sh"     # sets ADK_OPENSPEC_VERSION, the pinned default
+
 usage() {
-  cat <<'EOF'
-ai-dev-kit update - upgrade installed tools + refresh OpenSpec + legacy cleanup
+  cat <<EOF
+ai-dev-kit update - bring installed tools up to date + legacy cleanup
 
 Usage: ~/.ai-dev-kit/update.sh [TARGET_DIR] [options]
 
-  TARGET_DIR        Project to refresh (default: current dir)
+  TARGET_DIR             Project to refresh (default: current dir)
 
 Options:
-  --dry-run         Print what would be upgraded; change nothing
-  -y, --yes         Non-interactive
-  -h, --help        Show this help
+  --openspec-version=X   OpenSpec version to move to (default: ${ADK_OPENSPEC_VERSION};
+                         or set ADK_OPENSPEC_VERSION)
+  --dry-run              Print what would be upgraded; change nothing
+  -y, --yes              Non-interactive
+  -h, --help             Show this help
 EOF
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --openspec-version=*) ADK_OPENSPEC_VERSION="${1#*=}"; ADK_OPENSPEC_VERSION="${ADK_OPENSPEC_VERSION#v}" ;;
     --dry-run)  DRY_RUN=1 ;;
     -y|--yes)   ASSUME_YES=1 ;;
     -h|--help)  usage; exit 0 ;;
@@ -44,10 +51,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-export DRY_RUN ASSUME_YES
+export DRY_RUN ASSUME_YES ADK_OPENSPEC_VERSION
 
 # shellcheck source=/dev/null
 for f in log detect prompt idempotent commands; do . "$ADK_ROOT/lib/$f.sh"; done
+case "$ADK_OPENSPEC_VERSION" in
+  [0-9]*) case "$ADK_OPENSPEC_VERSION" in *[!0-9A-Za-z.+-]*) die "Invalid OpenSpec version '$ADK_OPENSPEC_VERSION' (expected something like 2.1.0)" ;; esac ;;
+  *) die "Invalid OpenSpec version '$ADK_OPENSPEC_VERSION' (expected something like 2.1.0)" ;;
+esac
 detect_os; detect_arch; detect_pkg_mgr
 
 # uv/standalone tool binaries live in ~/.local/bin by default; make sure this run sees them.
@@ -73,35 +84,21 @@ _cfg() {
   sed -n "s/^$1=//p" "$TARGET_DIR/.ai-dev-kit-config" | head -n1
 }
 
-# 1. OpenSpec: upgrade the CLI the way it was installed, then refresh this project's
-#    skills. `openspec install` would switch a Homebrew/npm copy to the standalone binary
-#    (leaving two copies on PATH), so it is used only when the standalone one is running.
+# 1. OpenSpec: move the CLI to the version the kit pins - the one the project's CI
+#    check installs - instead of whatever is newest. Nothing is refreshed in the project:
+#    the workflow uses the CLI only, and no /openspec-* skill is installed.
 if has_cmd openspec; then
-  case "$(openspec version 2>/dev/null | head -n1 || true)" in
-    *standalone*)
-      run "OpenSpec CLI -> latest (standalone)" openspec install ;;
-    *)
-      if has_cmd brew && brew list --versions openspec >/dev/null 2>&1; then
-        run "OpenSpec CLI -> latest (Homebrew)" brew upgrade openspec
-      elif has_cmd npm && npm ls -g --depth=0 @fission-ai/openspec >/dev/null 2>&1; then
-        run "OpenSpec CLI -> latest (npm)" npm install -g @fission-ai/openspec@latest
-      else
-        log_dim "OpenSpec: can't tell how this copy was installed - 'openspec version --check' prints its upgrade command."
-      fi ;;
-  esac || log_warn "OpenSpec CLI upgrade failed - 'openspec version --check' prints the right command."
-  if [ -d "$TARGET_DIR/openspec" ]; then
-    # </dev/null: run from a terminal, OpenSpec 2.1+ stops to ask where the project's
-    # skills should live; without one it just refreshes them where they are.
-    if is_dry; then
-      log_dim "[dry] (cd \"$TARGET_DIR\" && openspec update)"
-    elif ( cd "$TARGET_DIR" && openspec update </dev/null >/dev/null 2>&1 ); then
-      log_success "openspec update - project skills refreshed."
-    else
-      log_warn "openspec update failed - run it in the project yourself."
-    fi
+  if [ "$(_openspec_version)" = "$ADK_OPENSPEC_VERSION" ]; then
+    log_success "OpenSpec CLI is at the pinned version ($ADK_OPENSPEC_VERSION)."
+  elif is_dry; then
+    log_dim "[dry] install OpenSpec $ADK_OPENSPEC_VERSION (now: $(_openspec_version))"
+  elif _openspec_install_cli && [ "$(_openspec_version)" = "$ADK_OPENSPEC_VERSION" ]; then
+    log_success "OpenSpec CLI -> $ADK_OPENSPEC_VERSION"
+  else
+    log_warn "OpenSpec is still $(_openspec_version) - install $ADK_OPENSPEC_VERSION: curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION=$ADK_OPENSPEC_VERSION sh"
   fi
 else
-  log_dim "OpenSpec not on PATH - skipping (install: curl -fsSL https://openspec.dev/cli/install.sh | sh)."
+  log_dim "OpenSpec not on PATH - skipping (setup.sh installs it)."
 fi
 
 # 2. graphify: only when this project enabled it (.ai-dev-kit-config GRAPHIFY=1, or an
@@ -214,7 +211,16 @@ for rel in .claude/agents/critic-edge-cases.md .claude/agents/critic-rollback.md
   fi
 done
 
-# 4d. spec-kit: no longer part of the kit (OpenSpec replaced it). Not uninstalled -
+# 4d. /openspec-* skills an earlier setup installed for every project on this machine.
+#     The workflow does not use them. They are yours to remove: other projects may.
+if ls -d "$HOME/.agents/skills"/openspec-* >/dev/null 2>&1; then
+  LEGACY_FOUND=1
+  log_dim "OpenSpec's /openspec-* skills are installed machine-wide (~/.agents/skills/openspec-*,"
+  log_dim "linked from ~/.claude/skills/). This workflow does not use them; delete those"
+  log_dim "folders and links if no other project of yours does."
+fi
+
+# 4e. spec-kit: no longer part of the kit (OpenSpec replaced it). Not uninstalled -
 #     it's a global tool you may use elsewhere; the kit just stops managing it.
 if has_cmd specify; then
   LEGACY_FOUND=1

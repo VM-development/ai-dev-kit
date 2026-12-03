@@ -4,14 +4,15 @@
 # mode), the OpenSpec and ponytail installers, update.sh, uninstall.sh, --dry-run, and
 # setup.sh end to end.
 #
-# Hermetic: every external CLI the kit drives (claude, codex, copilot, openspec, brew,
-# npm, uv, graphify) is a stub first on PATH that only records its call, and every
-# script runs with HOME pointed inside its scratch project - so running this never
+# Hermetic: every external CLI the kit drives (claude, codex, copilot, openspec, curl,
+# node, npm, brew, uv, graphify) is a stub first on PATH that only records its call, and
+# every script runs with HOME pointed inside its scratch project - so running this never
 # installs, upgrades, or removes anything real, whatever is on your machine. No network.
 #
 set -euo pipefail
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-unset CLAUDE_CONFIG_DIR ADK_PONYTAIL_REPO NO_GRAPHIFY WANT_GRAPHIFY OPENSPEC_SKILLS_SCOPE || true
+unset CLAUDE_CONFIG_DIR ADK_PONYTAIL_REPO NO_GRAPHIFY WANT_GRAPHIFY ADK_OPENSPEC_VERSION OPENSPEC_VERSION || true
+PIN="$(bash -c ". '$KIT/lib/install_openspec.sh'; echo \"\${ADK_OPENSPEC_VERSION:-}\"")"   # the version the kit pins
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); echo "  ok: $1"; }
 fail() { FAIL=$((FAIL+1)); echo "  FAIL: $1"; }
@@ -26,27 +27,47 @@ stub() {  # stub <dir> <name> [bash line run before `exit 0`]
 for name in codex copilot uv graphify; do stub "$STUB" "$name"; done
 # claude: `plugin list` prints whatever $STUB_CLAUDE_PLUGINS holds (nothing by default).
 stub "$STUB" claude '[ "$1 $2" = "plugin list" ] && printf "%s\n" ${STUB_CLAUDE_PLUGINS:-}'
-# brew / npm own an openspec install only when told to.
-stub "$STUB" brew '[ "$1" = list ] && [ -z "${STUB_BREW_HAS_OPENSPEC:-}" ] && exit 1'
-stub "$STUB" npm  '[ "$1" = ls ]   && [ -z "${STUB_NPM_HAS_OPENSPEC:-}" ]  && exit 1'
-# openspec: records its call - with the skills scope it was given and whether its stdin
-# is /dev/null (a heredoc or a pipe is not) - and mimics a project-scope init on disk.
+for name in brew npm; do stub "$STUB" "$name"; done
+stub "$STUB" node 'echo "v${STUB_NODE_VERSION:-22.20.0}"'
+# openspec: records its call and whether its stdin is /dev/null (a heredoc or a pipe is
+# not), and creates what `init --tools none` creates. It reports the version the kit
+# wants unless STUB_OPENSPEC_VERSION says this machine has another one.
 cat > "$STUB/openspec" <<'EOS'
 #!/usr/bin/env bash
 src=other; [ /dev/stdin -ef /dev/null ] && src=devnull
-echo "openspec $* [scope=${OPENSPEC_SKILLS_SCOPE:-unset} stdin=$src]" >> "$CALLS"
+echo "openspec $* [stdin=$src]" >> "$CALLS"
 case "$1" in
   init)
-    mkdir -p openspec/specs openspec/changes/archive .agents/skills/openspec-propose
-    [ -f openspec/config.yaml ] || printf 'schema: spec-driven\n' > openspec/config.yaml
-    printf '%s\n' "${3//,/$'\n'}" > .agents/skills/.openspec-target
+    mkdir -p openspec/specs openspec/changes/archive
+    [ -f openspec/config.yaml ] || printf 'schema: spec-driven\n# the default the CLI writes\n' > openspec/config.yaml
     ;;
-  version)   echo "OpenSpec 0.0.0 (${STUB_OPENSPEC_KIND:-standalone})" ;;
-  --version) echo "0.0.0" ;;
+  --version) echo "${STUB_OPENSPEC_VERSION:-${ADK_OPENSPEC_VERSION:-0.0.0}}" ;;
 esac
 exit 0
 EOS
 chmod +x "$STUB/openspec"
+# curl: stands in for the download of OpenSpec's standalone installer. The "installer"
+# it prints records the version it is asked for and puts a CLI of that version in
+# ~/.local/bin (inside the scratch HOME), unless STUB_INSTALLER_FAILS.
+cat > "$STUB/curl" <<'EOS'
+#!/usr/bin/env bash
+echo "curl $*" >> "$CALLS"
+cat <<'INSTALLER'
+echo "installer OPENSPEC_VERSION=${OPENSPEC_VERSION:-unset}" >> "$CALLS"
+[ -z "${STUB_INSTALLER_FAILS:-}" ] || exit 1
+mkdir -p "$HOME/.local/bin"
+cat > "$HOME/.local/bin/openspec" <<LOCAL
+#!/usr/bin/env bash
+echo "local-openspec \$*" >> "\$CALLS"
+case "\$1" in
+  init) mkdir -p openspec/specs openspec/changes/archive; [ -f openspec/config.yaml ] || echo 'schema: spec-driven' > openspec/config.yaml ;;
+  --version) echo "${OPENSPEC_VERSION#v}" ;;
+esac
+LOCAL
+chmod +x "$HOME/.local/bin/openspec"
+INSTALLER
+EOS
+chmod +x "$STUB/curl"
 # A Claude CLI from before `plugin install` existed, and one that refuses the install.
 OLDCLI="$(mktemp -d)"; stub "$OLDCLI" claude '[ "$1 $2" = "plugin install" ] && exit 1'
 REFUSE="$(mktemp -d)"; stub "$REFUSE" claude '[ "$1 $2 $3" = "plugin install ponytail@ponytail" ] && exit 1'
@@ -54,7 +75,6 @@ export PATH="$STUB:$PATH"
 called() { grep -qF -- "$1" "$CALLS"; }
 
 # kit <target> <command...> : run kit library functions against <target> (all agents on).
-# OSPEC=1 stands in for a run where the kit's own `openspec init` created the skills.
 kit() {
   local target="$1"; shift
   bash <<SH
@@ -71,12 +91,12 @@ mkdir -p "\$HOME"
 for f in log detect prompt idempotent toolinfo install_openspec install_ponytail scaffold; do
   . "$KIT/lib/\$f.sh"
 done
-ADK_OPENSPEC_DONE="${OSPEC:-}"; ADK_OPENSPEC_OWNED="${OSPEC:-}"   # the lib resets both on load
-export ADK_OPENSPEC_DONE ADK_OPENSPEC_OWNED
-$* >/dev/null 2>&1
+{ $*; } >/dev/null 2>&1
 SH
 }
-scaffold()  { kit "$1" scaffold_project; }
+# scaffold <target> : the scaffolding step alone. OSPEC=1 runs the OpenSpec step first, as
+# a setup with OpenSpec does (the stub CLI above; nothing is installed).
+scaffold()  { if [ -n "${OSPEC:-}" ]; then kit "$1" 'install_openspec; scaffold_project'; else kit "$1" scaffold_project; fi; }
 # The three entry points, each with HOME inside the scratch project.
 setup()     { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/setup.sh" "$t" --yes "$@" >"$LOG" 2>&1 ); }
 update()    { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/update.sh" "$t" "$@" >"$LOG" 2>&1 ) || fail "update.sh $* exits 0"; }
@@ -101,14 +121,13 @@ check "no graphify in guides"               "! grep -qril graphify '$T/docs/guid
 check "no graphify-out in .gitignore"       "! grep -q 'graphify-out' '$T/.gitignore'"
 check "no marker residue anywhere"          "! grep -rql 'adk:graphify' '$T'"
 check "config says GRAPHIFY="               "grep -qx 'GRAPHIFY=' '$T/.ai-dev-kit-config'"
-check "config says OPENSPEC=1"              "grep -qx 'OPENSPEC=1' '$T/.ai-dev-kit-config'"
 check "openspec CI workflow written"        "[ -f '$T/.github/workflows/openspec-validate.yml' ]"
 check "routing section present"             "grep -q 'OpenSpec change' '$T/AGENTS.md'"
 check "10 claude commands"                  "[ \$(ls '$T/.claude/commands' | wc -l) -eq 10 ]"
 check "10 copilot prompts"                  "[ \$(ls '$T/.github/prompts' | wc -l) -eq 10 ]"
 check "10 codex prompts, marker-tagged"     "[ \$(grep -lx '<!-- ai-dev-kit:command -->' '$T'/.codex-home/prompts/*.md | wc -l) -eq 10 ]"
 check "no legacy command scaffolded"        "[ ! -f '$T/.claude/commands/prepare.md' ]"
-check "no unrendered setup tokens"          "! grep -rqE '@@(PROJECT_NAME|CLAUDE_MODEL|CODEX_MODEL|CODEX_REASONING|ADK_DATE)@@' '$T/AGENTS.md' '$T/.claude' '$T/.codex' '$T/.github'"
+check "no unrendered setup tokens"          "! grep -rhoE '@@[A-Z_]+@@' '$T/AGENTS.md' '$T/.claude' '$T/.codex' '$T/.github' '$T/docs' '$T/openspec' | grep -vx '@@TOKENS@@'"
 check "CLAUDE.md imports AGENTS.md"         "[ \"\$(head -n1 '$T/CLAUDE.md')\" = '@AGENTS.md' ]"
 check "manifest lists only existing files"  "( while read -r f; do [ -e '$T'/\"\$f\" ] || exit 1; done < '$T/.ai-dev-kit-manifest' )"
 
@@ -129,8 +148,7 @@ check "re-run changes no file"              "[ \"\$before\" = \"\$(snapshot '$T'
 check "single gitignore block"              "[ \$(grep -c 'ai-dev-kit:gitignore' '$T/.gitignore') -eq 2 ]"
 check "single claude-notes block"           "[ \$(grep -c 'ai-dev-kit:claude-notes' '$T/CLAUDE.md') -eq 2 ]"
 scaffold "$T"                               # a run where openspec init did not happen
-check "a failed re-init keeps OPENSPEC=1"   "grep -qx 'OPENSPEC=1' '$T/.ai-dev-kit-config'"
-check "... and ownership of the CI workflow" "grep -qx '.github/workflows/openspec-validate.yml' '$T/.ai-dev-kit-manifest'"
+check "a run without OpenSpec keeps the CI workflow, and ownership of it" "[ \"\$before\" = \"\$(snapshot '$T')\" ] && grep -qx '.github/workflows/openspec-validate.yml' '$T/.ai-dev-kit-manifest'"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["permissions"]={"allow":["Bash(ls:*)"]}; json.dump(d,open(p,"w"),indent=2)' "$T/.claude/settings.json"
 printf '\n[mcp_servers.mine]\ncommand = "x"\n' >> "$T/.codex/config.toml"
 printf '      - run: make toolchain\n' >> "$T/.github/workflows/copilot-setup-steps.yml"
@@ -210,37 +228,67 @@ check "user MCP entry kept"                 "grep -q '\"mine\"' '$T4/.mcp.json'"
 check "MCP ledger removed"                  "[ ! -f '$T4/.ai-dev-kit-mcp' ]"
 check "a hand-built graph is recorded once" "[ \"\$(grep '^GRAPHIFY=' '$T4/.ai-dev-kit-config')\" = 'GRAPHIFY=1' ]"
 
-echo "=== G) OpenSpec installer: project-scope init, no terminal, recorded once ==="
+echo "=== G) OpenSpec: one pinned version, the openspec/ folder only ==="
+check "the kit pins one OpenSpec version"   "[ -n '$PIN' ]"
 T5="$(newdir)"; : > "$CALLS"
-kit "$T5" install_openspec
-check "init gets the enabled tools"         "called 'openspec init --tools claude,codex,github-copilot'"
-check "init keeps skills in the project"    "grep -F 'openspec init' '$CALLS' | grep -q 'scope=project'"
+OSPEC=1 scaffold "$T5"
+check "pinned version already here: nothing is installed" "! called 'curl' && ! called 'npm install'"
+check "init creates the folder and installs no skill" "called 'openspec init --tools none' && [ -d '$T5/openspec/specs' ] && [ ! -e '$T5/.agents' ] && [ ! -e '$T5/.claude/skills' ]"
 check "init is detached from the terminal"  "grep -F 'openspec init' '$CALLS' | grep -q 'stdin=devnull'"
-check "skillsScope recorded"                "grep -qx 'skillsScope: project' '$T5/openspec/config.yaml'"
-kit "$T5" install_openspec
-check "skillsScope recorded only once"      "[ \$(grep -c '^skillsScope:' '$T5/openspec/config.yaml') -eq 1 ]"
-T5b="$(newdir)"; : > "$CALLS"
-EN_CODEX="" EN_COPILOT="" kit "$T5b" install_openspec
-check "tool list follows enabled agents"    "called 'openspec init --tools claude [' "
+check "a new openspec/ gets the kit's config.yaml" "grep -q '^schema: spec-driven' '$T5/openspec/config.yaml' && grep -q 'CLAUDE.md' '$T5/openspec/config.yaml' && grep -q 'no proposal.md' '$T5/openspec/config.yaml' && ! grep -q 'default the CLI writes' '$T5/openspec/config.yaml'"
+check "openspec/ is yours: nothing in it is in the manifest" "! grep -q '^openspec/' '$T5/.ai-dev-kit-manifest'"
+echo '# our own rule' >> "$T5/openspec/config.yaml"; before="$(snapshot "$T5")"
+OSPEC=1 scaffold "$T5"
+check "config.yaml is written once, then left alone" "[ \"\$before\" = \"\$(snapshot '$T5')\" ]"
+T5x="$(newdir)"; mkdir -p "$T5x/openspec"; printf 'schema: spec-driven\ncontext: |\n  ours\n' > "$T5x/openspec/config.yaml"
+OSPEC=1 scaffold "$T5x"
+check "a project's own openspec/config.yaml is kept" "[ \"\$(tail -n1 '$T5x/openspec/config.yaml')\" = '  ours' ]"
+W5="$T5/.github/workflows/openspec-validate.yml"
+check "CI check: the pinned OpenSpec version, not the latest" "grep -q '@fission-ai/openspec@$PIN\$' '$W5' && ! grep -q '@latest' '$W5'"
+check "CI check: strict"                    "grep -q 'openspec validate --all --strict --no-interactive' '$W5'"
+check "CI check: Node 22"                   "grep -q 'node-version: \"22\"' '$W5'"
+check "CI check: runs when the workflow file itself changes" "[ \$(grep -c '\"\\.github/workflows/openspec-validate\\.yml\"' '$W5') -eq 2 ]"
+check "CI check: on pull requests and on pushes to the default branch" "grep -q '^  pull_request:' '$W5' && grep -q 'branches: \\[\"main\"\\]' '$W5'"
+check "copilot setup steps install the same version" "grep -q 'OPENSPEC_VERSION=$PIN ' '$T5/.github/workflows/copilot-setup-steps.yml'"
+T5g="$(newdir)"; git -C "$T5g" init -q -b trunk
+OSPEC=1 scaffold "$T5g"
+check "CI check: the project's own default branch" "grep -q 'branches: \\[\"trunk\"\\]' '$T5g/.github/workflows/openspec-validate.yml'"
 
-echo "=== H) update.sh: upgrades by install method, never prompts ==="
+T5c="$(newdir)"; : > "$CALLS"
+STUB_OPENSPEC_VERSION=1.0.0 OSPEC=1 scaffold "$T5c"
+check "another version on PATH: the pinned one is installed" "called 'installer OPENSPEC_VERSION=$PIN'"
+check "... as the standalone binary in ~/.local/bin" "[ -x '$T5c/.home/.local/bin/openspec' ] && ! called 'npm install'"
+check "... and used for this run"           "called 'local-openspec init --tools none'"
+check "... and nothing is removed"          "! grep -qE 'uninstall|brew' '$CALLS'"
+T5d="$(newdir)"; : > "$CALLS"
+ADK_OPENSPEC_VERSION=9.9.9 STUB_OPENSPEC_VERSION=1.0.0 OSPEC=1 scaffold "$T5d"
+check "ADK_OPENSPEC_VERSION picks another version" "called 'installer OPENSPEC_VERSION=9.9.9'"
+check "... for the CI check too"            "grep -q '@fission-ai/openspec@9.9.9\$' '$T5d/.github/workflows/openspec-validate.yml'"
+T5e="$(newdir)"; : > "$CALLS"
+STUB_INSTALLER_FAILS=1 STUB_OPENSPEC_VERSION=1.0.0 kit "$T5e" install_openspec
+check "installer fails: npm installs the same version" "called 'npm install -g @fission-ai/openspec@$PIN'"
+check "... and the copy on PATH still initialises the project" "called 'openspec init --tools none'"
+: > "$CALLS"
+STUB_INSTALLER_FAILS=1 STUB_OPENSPEC_VERSION=1.0.0 STUB_NODE_VERSION=18.17.1 kit "$T5e" install_openspec
+check "npm is not tried on a Node too old for it" "! called 'npm install'"
+
+echo "=== H) update.sh: moves OpenSpec to the pinned version, updates plugins, never prompts ==="
 : > "$CALLS"
 STUB_CLAUDE_PLUGINS="superpowers@claude-plugins-official ponytail@ponytail" update "$T5" --yes
-check "standalone copy self-upgrades"       "called 'openspec install'"
-check "project skills refreshed"            "called 'openspec update'"
-check "openspec update is detached from the terminal" "grep -F 'openspec update' '$CALLS' | grep -q 'stdin=devnull'"
+check "pinned version already here: update installs nothing" "! called 'curl' && ! called 'npm install'"
+check "no /openspec-* skills to refresh"    "! called 'openspec update'"
 check "superpowers updated from its marketplace" "called 'claude plugin update superpowers@claude-plugins-official'"
 check "ponytail plugin updated"             "called 'claude plugin update ponytail@ponytail'"
-: > "$CALLS"; STUB_OPENSPEC_KIND=Homebrew STUB_BREW_HAS_OPENSPEC=1 update "$T5" --yes
-check "Homebrew copy: brew upgrade, not switched" "called 'brew upgrade openspec' && ! called 'openspec install'"
-: > "$CALLS"; STUB_OPENSPEC_KIND="npm, global" STUB_NPM_HAS_OPENSPEC=1 update "$T5" --yes
-check "npm copy: npm install -g, not switched" "called 'npm install -g @fission-ai/openspec@latest' && ! called 'openspec install' && ! called 'brew upgrade'"
-: > "$CALLS"; STUB_OPENSPEC_KIND="pnpm, global" update "$T5" --yes
-check "unknown install method: left alone"  "! grep -qE 'openspec install|brew upgrade|npm install' '$CALLS'"
+: > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 update "$T5" --yes
+check "another version: update installs the pinned one" "called 'installer OPENSPEC_VERSION=$PIN'"
+check "... never the latest, never through Homebrew" "! grep -qE 'latest|brew|openspec install' '$CALLS'"
 : > "$CALLS"; before="$(snapshot "$T5")"
-STUB_CLAUDE_PLUGINS="ponytail@ponytail" update "$T5" --dry-run
-check "update --dry-run upgrades nothing"   "! grep -qE 'install|upgrade|update' '$CALLS'"
+STUB_OPENSPEC_VERSION=0.9.0 STUB_CLAUDE_PLUGINS="ponytail@ponytail" update "$T5" --dry-run
+check "update --dry-run upgrades nothing"   "! grep -qE 'install|upgrade|update|curl' '$CALLS'"
 check "update --dry-run changes no file"    "[ \"\$before\" = \"\$(snapshot '$T5')\" ]"
+mkdir -p "$T5/.home/.agents/skills/openspec-propose"
+update "$T5" --yes
+check "machine-wide /openspec-* skills: named, not deleted" "grep -q 'openspec-\\*' '$LOG' && [ -d '$T5/.home/.agents/skills/openspec-propose' ]"
 
 echo "=== I) ponytail installer ==="
 T6="$(newdir)"; : > "$CALLS"
@@ -316,12 +364,17 @@ check "uninstall restores what was backed up" "[ \"\$(cat '$T10/docs/guides/deve
 
 echo "=== K) uninstall removes only what the kit put there ==="
 T11="$(newdir)"; : > "$CALLS"
-kit "$T11" install_openspec
 GITIGNORE_GENERATED=1 OSPEC=1 scaffold "$T11"
 check "--gitignore: generated files are ignored" "grep -qx '/AGENTS.md' '$T11/.gitignore' && grep -qx '/.claude/settings.json' '$T11/.gitignore'"
 echo 'spec' > "$T11/openspec/specs/mine.md"
+# What an older kit version left: /openspec-* skills in the project, recorded as its own.
+mkdir -p "$T11/.agents/skills/openspec-propose" "$T11/.claude/skills"
+ln -s ../../.agents/skills/openspec-propose "$T11/.claude/skills/openspec-propose"
+sed 's/^OPENSPEC=$/OPENSPEC=1/' "$T11/.ai-dev-kit-config" > "$T11/cfg.tmp" && mv "$T11/cfg.tmp" "$T11/.ai-dev-kit-config"
+GITIGNORE_GENERATED=1 OSPEC=1 scaffold "$T11"
+check "a later run still knows the older kit's skills are its own" "grep -qx 'OPENSPEC=1' '$T11/.ai-dev-kit-config'"
 uninstall "$T11" --yes
-check "skills the kit installed are removed" "[ ! -e '$T11/.agents' ]"
+check "skills an older kit installed are removed" "[ ! -e '$T11/.agents' ] && [ ! -e '$T11/.claude/skills' ]"
 check "openspec/ is never touched"          "[ -f '$T11/openspec/specs/mine.md' ] && [ -f '$T11/openspec/config.yaml' ]"
 T11b="$(newdir)"; mkdir -p "$T11b/.agents/skills/openspec-propose"; echo mine > "$T11b/.agents/skills/openspec-propose/SKILL.md"
 setup "$T11b" --agents=claude --no-superpowers --no-ponytail
@@ -396,16 +449,17 @@ if setup "$T14" --agents=claude,codex,copilot --with-all-extras; then ok "full s
 check "superpowers installed (Claude)"      "called 'claude plugin install superpowers@superpowers-marketplace'"
 check "superpowers installed (Copilot CLI)" "called 'copilot plugin install superpowers@superpowers-marketplace'"
 check "ponytail installed (Claude)"         "called 'claude plugin install ponytail@ponytail'"
-check "openspec initialized"                "called 'openspec init --tools claude,codex,github-copilot'"
+check "openspec initialized, without skills" "called 'openspec init --tools none'"
 check "graph built"                         "called 'graphify update .'"
 for f in AGENTS.md CLAUDE.md .claude/settings.json .codex/config.toml .github/copilot-instructions.md \
          .github/workflows/copilot-setup-steps.yml .github/workflows/openspec-validate.yml \
-         openspec/config.yaml .agents/skills/openspec-propose .claude/hooks/guard-bash.py \
+         openspec/config.yaml .claude/hooks/guard-bash.py \
          docs/guides/develop-a-feature.md .ai-dev-kit-manifest; do
   check "created $f"                        "[ -e '$T14/$f' ]"
 done
 check "--with-all-extras: guardrails only, no process hook" "[ ! -e '$T14/.claude/hooks/process-gate.py' ] && ! grep -q 'process-' '$T14/.claude/settings.json'"
-check "config records both choices"         "grep -qx 'GRAPHIFY=1' '$T14/.ai-dev-kit-config' && grep -qx 'OPENSPEC=1' '$T14/.ai-dev-kit-config'"
+check "config records graphify"             "grep -qx 'GRAPHIFY=1' '$T14/.ai-dev-kit-config'"
+check "no /openspec-* skill lands in the project" "[ ! -e '$T14/.agents' ] && [ ! -e '$T14/.claude/skills' ]"
 # A teammate's clone: committed files only, and they forget every optional flag.
 T14c="$(newdir)"; cp -R "$T14/." "$T14c/"; rm -rf "$T14c"/.ai-dev-kit-* "$T14c/.home" "$T14c/.codex-home"
 find "$T14c" -name '*.adk-bak' -delete
@@ -429,6 +483,12 @@ check "opt-outs: no installer runs"         "! grep -qE 'install|init' '$CALLS'"
 check "opt-outs: no OpenSpec files"         "[ ! -e '$T16/openspec' ] && [ ! -e '$T16/.github/workflows/openspec-validate.yml' ]"
 check "removed flag is announced"           "grep -q -- '--with-grep was removed' '$LOG'"
 check "the retired --with-process-hooks is announced, and installs nothing" "grep -q -- '--with-process-hooks was removed' '$LOG' && [ ! -e '$T16/.claude/hooks' ]"
+T17="$(newdir)"; : > "$CALLS"
+if STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --no-ponytail --openspec-version=v3.2.1; then
+  ok "--openspec-version exits 0"; else fail "--openspec-version exits 0"; fi
+check "--openspec-version: installed and pinned in CI" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17/.github/workflows/openspec-validate.yml'"
+if setup "$T17" --agents=claude --openspec-version='2.1.0;id' 2>/dev/null; then fail "a malformed --openspec-version is refused"; else ok "a malformed --openspec-version is refused"; fi
+if bash "$KIT/setup.sh" --help | grep -A1 -- '--openspec-version=' | grep -q "default: $PIN;"; then ok "--help names the pinned default"; else fail "--help names the pinned default"; fi
 
 rm -rf "$ROOT" "$STUB" "$OLDCLI" "$REFUSE"
 echo

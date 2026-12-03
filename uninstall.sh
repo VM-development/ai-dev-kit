@@ -10,7 +10,8 @@
 #   - Removes only the kit-created global Codex prompts (marker-checked). They are
 #     user-global, so other projects set up with the kit lose them too (re-run setup there).
 #   - Leaves graphify-out/ alone unless --with-graphify is given (or it is tracked in git).
-#   - Removes the OpenSpec skills the kit installed; openspec/ (YOUR specs) is never touched.
+#   - Removes the /openspec-* skills an older kit version put into the project;
+#     openspec/ (YOUR specs) is never touched.
 #   - Optionally uninstalls Superpowers and graphify (global tools; off by default).
 #
 # Usage: ./uninstall.sh [TARGET_DIR] [options]
@@ -264,15 +265,14 @@ cleanup_empty_dirs() {
   done
 }
 
-# Remove the OpenSpec workflow skills the kit's `openspec init` installed (recorded in
-# .ai-dev-kit-config). openspec/ itself holds YOUR specs and changes - never touched;
-# nor is a skill folder with a user edit marker we can't verify, so plain rm of the
-# openspec-* skill folders + the per-tool links is the documented removal path.
+# Remove the /openspec-* skills an older kit version installed into the project (recorded
+# as OPENSPEC=1 in .ai-dev-kit-config; this version installs none). openspec/ itself
+# holds YOUR specs and changes - never touched.
 remove_openspec_skills() {
   grep -qx 'OPENSPEC=1' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || return 0
   local removed="" d
   for d in "$TARGET_DIR/.agents/skills"/openspec-* "$TARGET_DIR/.claude/skills"/openspec-*; do
-    [ -e "$d" ] || continue
+    [ -e "$d" ] || [ -L "$d" ] || continue      # the .claude/skills entries are links
     if is_dry; then log_info "[dry] remove ${d#"$TARGET_DIR"/}"; removed=1; continue; fi
     rm -rf "$d"; removed=1
   done
@@ -281,7 +281,7 @@ remove_openspec_skills() {
     else rm -f "$TARGET_DIR/.agents/skills/.openspec-target"; fi
     removed=1
   fi
-  [ -n "$removed" ] && ! is_dry && log_success "removed kit-installed OpenSpec skills (openspec/ kept - it holds your specs)"
+  [ -n "$removed" ] && ! is_dry && log_success "removed the /openspec-* skills an older kit installed (openspec/ kept - it holds your specs)"
   return 0
 }
 
