@@ -1,28 +1,38 @@
 # ai-dev-kit
 
-One `AGENTS.md` configures **Claude Code** (Claude), **OpenAI Codex** (GPT), and the
-**GitHub Copilot** cloud agent for a project — shared standards, native slash commands,
-and three default methodology tools: **Superpowers** (workflow), **ponytail** (minimal
-code), **OpenSpec** (spec layer). **graphify** (code knowledge graph) is an optional
-extra. The agent CLIs you use are assumed already installed (the script verifies them);
-it installs the methodology tools.
+One command sets a project up for AI-assisted development with **Claude Code** (Claude),
+**OpenAI Codex** (GPT) and the **GitHub Copilot** cloud agent: one `AGENTS.md` that all
+three read, native slash commands, and a workflow in which every tool has one job and
+work is routed into four lanes.
 
-**Starting a new project?** Follow **[Set up a new project from zero](docs/setup-from-zero.md)**:
-prerequisites, what each step does, how to check each tool, and how each tool is used.
+| Job | Tool |
+|---|---|
+| The main spec (what the system does today) and a record of each large change | [OpenSpec](https://github.com/Fission-AI/OpenSpec): `openspec/specs/`, `openspec/changes/<id>/`, the `openspec` CLI |
+| Design, plan, implementation and code review of a task | [Superpowers](https://github.com/obra/superpowers) skills |
+| Over-engineering review | [ponytail](https://github.com/DietrichGebert/ponytail), as a review only: `/ponytail-review` |
+| Security review | `/security-review`, built into Claude Code (`/security-audit` for the other agents) |
+| Code search (optional extra) | [graphify](https://github.com/Graphify-Labs/graphify) |
+
+The agent CLIs you use are assumed already installed (the script verifies them); the kit
+installs the tools above.
+
+**[Set up from zero](docs/setup-from-zero.md)** has the whole path for a new project and
+for a codebase that already exists: prerequisites, what each step does, how to check
+each tool, and the working process with the commands for every lane.
 
 ## Install
 
 Run **inside the project you want to configure**:
 
 ```bash
-# Default — Superpowers, ponytail, OpenSpec; prompts you through which agents to enable
+# Default — Superpowers, ponytail, OpenSpec; asks which agents to enable
 curl -fsSL https://raw.githubusercontent.com/sirinsoftware/ai-dev-kit/main/bootstrap.sh | bash
 
-# The same plus graphify (all four tools)
+# The same plus graphify
 curl -fsSL https://raw.githubusercontent.com/sirinsoftware/ai-dev-kit/main/bootstrap.sh \
   | bash -s -- --with-graphify
 
-# Everything: graphify + Claude guardrail hooks + process hooks
+# Both optional extras: graphify + the Claude guardrail hooks
 curl -fsSL https://raw.githubusercontent.com/sirinsoftware/ai-dev-kit/main/bootstrap.sh \
   | bash -s -- --with-all-extras
 ```
@@ -30,12 +40,63 @@ curl -fsSL https://raw.githubusercontent.com/sirinsoftware/ai-dev-kit/main/boots
 No curl? Use `wget -qO-` in place of `curl -fsSL`. Non-interactive: add
 `--yes --agents=claude,codex,copilot` after `bash -s --`. All flags: `./setup.sh --help`.
 
+Then restart your agent, run `/fill-agents`, and ask for work as usual.
+
+## How work is done: four lanes
+
+The agent picks a lane before starting, says so in one line ("Lane: small, because ...")
+and proceeds without asking. Name the lane in the request to choose it yourself.
+
+| Lane | Use for | What happens |
+|---|---|---|
+| Small | A bug fix, a UI or copy change, a small refactor, a dependency bump: one area, about three files | Plain agent work: read the code, failing test first where the logic is testable, change, tests and lint, re-read the diff |
+| Medium | A contained behaviour change in one area that follows existing patterns | A short design in chat, test-driven work in one session, checks, a code review, `/ponytail-review` |
+| Large | A new capability, a roadmap feature, or a change to a contract you list in `AGENTS.md` | The full pipeline: design and spec delta in `openspec/changes/<id>/`, your approval, a plan, implementation by subagents, three reviews, archive before the PR |
+| Experiment | Only when asked: "experiment", "spike", "try both", "compare" | Throwaway `exp/<topic>` branches that are never merged; the outcome is one row in the decision log |
+
+A request, and what comes back first:
+
+```text
+You:    The Save button stays disabled after I rename a project. Fix it.
+Claude: Lane: small, because it is one bug in one component.
+
+You:    Build shared project access with Owner, Editor and Viewer roles (roadmap #12).
+Claude: Lane: large, because it is a new capability and changes the auth model.
+```
+
+The large lane, as commands (the agent runs them; you approve the design and the delta):
+
+```bash
+git switch -c feat/shared-access
+openspec new change shared-access            # openspec/changes/shared-access/
+#   superpowers:brainstorming  -> design.md + specs/<capability>/spec.md (the delta)
+openspec validate shared-access --strict     # then you approve design and delta
+#   superpowers:writing-plans  -> tasks.md
+#   superpowers:subagent-driven-development, then /ponytail-review, /security-review
+openspec archive shared-access --yes         # on the branch, before the PR
+openspec validate --all --strict             # the check CI runs
+```
+
+Where this is written down in your project:
+
+| File | Holds |
+|---|---|
+| `CLAUDE.md` | The full workflow for Claude Code, with the Superpowers skill for each step |
+| `AGENTS.md` → Development workflow | The same four lanes in plain steps, for Codex and Copilot, which cannot run those plugins; plus your contracts, risk areas and hardware-safety rules |
+| `docs/guides/develop-a-feature.md`, `test-a-feature.md` | The version for people: example requests, each lane step by step, checks and reviews per lane |
+| `docs/roadmap.md`, `docs/decisions/DECISIONS.md` | Planned features and their status; why things are the way they are |
+| `.github/pull_request_template.md` | Summary, Lane, Testing, and the checklist |
+| `.github/workflows/openspec-validate.yml` | `openspec validate --all --strict` on every change to `openspec/` |
+
+No `/openspec-*` skill is part of the workflow, and none is installed: Superpowers writes
+the design and the plan, OpenSpec stores them and keeps the main spec. `/verify-feature`
+is an optional deeper pass that no lane requires.
+
 ## Edit after install
 
 Everything you customize lives in **one file — `AGENTS.md`**. Fill in every `{{…}}` — or run
 **`/fill-agents`** to have your agent infer them from the repo's code, git history, and config
-(best-guess; review the `git diff` after). All three agents read it. This is where your code
-standards, check tools, and PR/commit formats go:
+(best-guess; review the `git diff` after). All three agents read it:
 
 | What you set | Section in `AGENTS.md` | Placeholder(s) |
 |---|---|---|
@@ -47,87 +108,93 @@ standards, check tools, and PR/commit formats go:
 | **Code-check tools** (lint/type/security) | Standards → Static analysis | `{{LINT_COMMAND}}`, `{{TYPECHECK_COMMAND}}`, `{{SECURITY_SCAN_COMMAND}}` |
 | **Test command** + coverage target     | Standards → Tests           | `{{TEST_COMMAND}}`, `{{COVERAGE_TARGET}}` |
 | Real device / environment              | Standards → Real device     | `{{REAL_DEVICE_NOTES}}`, `{{REAL_DEVICE_TEST_SCRIPT}}`, `{{REAL_DEVICE_PREREQS}}` |
+| **Hardware safety**: what to confirm before touching a device or a live environment ("N/A" without one) | Standards → Hardware safety | `{{HARDWARE_SAFETY}}` |
+| **Contracts**: a change to one makes the work large | Development workflow → Contracts | `{{LARGE_CHANGE_CONTRACTS}}` |
+| **Risk areas**: always get a code review and a security review | Development workflow → Risk areas | `{{RISK_AREAS}}` |
 | Extra guardrails                        | Guardrails                  | `{{EXTRA_GUARDRAILS}}` |
 
 A filled-in example: [examples/filled/AGENTS.md](examples/filled/AGENTS.md).
+
+The workflow text in `CLAUDE.md` is the same in every project and points at those three
+lists, so the project-specific part of the process is yours to write in `AGENTS.md`.
 
 **Only edit one other file — and only if you use the Copilot *cloud* agent:**
 `.github/workflows/copilot-setup-steps.yml` — replace the TODO with your real toolchain +
 the lint/test installs, then commit it to the **default branch**.
 
-**Share vs. local — `.gitignore`.** Your agent config (`AGENTS.md`, `.claude/`, `.codex/`,
-`.github/`, `.agents/skills/`, `openspec/`) is committed by default, so the whole team shares
-one setup — including the OpenSpec skills, which the kit keeps in the repo rather than
-machine-wide. (Codex has no project scope for prompts, so its copies of the slash commands
-live in `~/.codex/prompts/`, per user.) Keep `*.local.*`, `.claude/settings.local.json`, `*.adk-bak`,
-`.ai-dev-kit-manifest`, and `.ai-dev-kit-config` ignored — those are personal/local. (With
-graphify enabled, the graph is ignored too; to share it instead, remove its line from the
-managed block and `git add -f graphify-out/` — tracked files override `.gitignore` and
-survive re-runs.)
+## What a run writes, and what it leaves alone
 
-Everything else is generated and managed for you: `CLAUDE.md`,
-`.github/copilot-instructions.md`, the slash-command files, the guides, and the `openspec-*`
-skill folders are regenerated, so leave them alone. In `.claude/settings.json` and
-`.codex/config.toml` the kit owns only the model lines — add your own permissions, hooks or
-MCP servers there and a re-run keeps them.
+| File | In a new project | When it is already there |
+|---|---|---|
+| `AGENTS.md`, `docs/roadmap.md`, `docs/decisions/DECISIONS.md`, `openspec/config.yaml` | Created | Never touched |
+| `CLAUDE.md` | `@AGENTS.md`, the workflow block, the notes block | Your text stays; the import and the two blocks are merged in. A file that already describes its own lanes gets no second workflow |
+| `.claude/settings.json` | `env.PONYTAIL_DEFAULT_MODE: "off"` | That one key is added if absent; every other key stays. A file that has it is not rewritten |
+| Guides, PR template, CI check, slash commands, `.github/copilot-instructions.md` | Created | Kept with `--yes`; without it you are asked, default no. `--on-conflict=backup` or `overwrite` replaces it without asking |
+| `.gitignore` | The kit's block of local files | The block is added or refreshed; your lines stay |
+
+- **A second run changes nothing.** The kit records what it wrote (a manifest and a
+  checksum per file, both gitignored). A file that still matches is refreshed when the
+  kit's template changes; one you edited is yours from then on and is kept.
+- **A teammate** who clones a project that has these files committed runs the same
+  bootstrap command with no extra flag. It installs the per-machine tools and changes no
+  tracked file. The scaffolded `docs/guides/develop-a-feature.md` carries the exact command.
+- **A project set up by an older kit version** gets the new guides, CI check and
+  workflow on the next run or on `update.sh`, loses the retired process hooks, and keeps
+  whatever was edited. Its `AGENTS.md` is not rewritten: `/fill-agents` adds the three new
+  sections.
+
+**Share vs. local — `.gitignore`.** Your agent config (`AGENTS.md`, `CLAUDE.md`, `.claude/`,
+`.codex/`, `.github/`, `openspec/`, `docs/`) is committed by default, so the whole team
+shares one setup. (Codex has no project scope for prompts, so its copies of the slash
+commands live in `~/.codex/prompts/`, per user.) `*.local.*`, `.claude/settings.local.json`,
+`*.adk-bak`, `.ai-dev-kit-manifest` and `.ai-dev-kit-config` are ignored — those are
+personal. With graphify, the graph is ignored too. `--gitignore` keeps the generated files
+out of git altogether, and stays on for later runs.
 
 ## Then
-1. **Claude Code:** restart running sessions (or `/reload-plugins`) so the plugins and OpenSpec skills load.
+1. **Claude Code:** restart running sessions (or `/reload-plugins`) so the plugins load.
 2. **Codex:** open the project once and **trust** it (so `.codex/config.toml` loads); install Superpowers from `/plugins`; trust ponytail's hooks in `/hooks`; restart to load the `/prompts:*` commands.
 3. **Copilot:** pick the model in the task model-picker.
 
-A teammate joining a project that already has these files committed runs the bootstrap
-with `--on-conflict=skip` and no other flag: it installs the per-machine tools, leaves the
-committed files alone, and picks graphify up from the project if it is enabled there.
-
-## The tools at a glance
-
-| Tool | Owns | Example |
-|---|---|---|
-| [OpenSpec](https://github.com/Fission-AI/OpenSpec) | **What to build** — proposal, specs, design, tasks; validated + archived on disk | `/openspec-propose "reset password"` → review → `APPROVED.md` |
-| [Superpowers](https://github.com/obra/superpowers) | **How it gets built** — clarify → plan → failing test first → review | *"Add feature X"* → it asks, plans, and writes tests first |
-| [ponytail](https://github.com/DietrichGebert/ponytail) | **How little gets built** — YAGNI, stdlib/native first, shortest diff | *"Add a date picker"* → `<input type="date">` |
-| [graphify](https://github.com/Graphify-Labs/graphify) *(optional)* | **Where things are** — a code graph to query instead of grepping | `graphify query "how does auth work"` |
-
-**Routing (baked into `AGENTS.md`):** work touching 3+ files, a schema, or a shared API gets
-an OpenSpec change; smaller work uses Superpowers alone. OpenSpec owns proposal/design/archive
-(no duplicate design docs or task lists), Superpowers owns execution (worktree per change,
-TDD), ponytail rules apply throughout. Archive the change last. `openspec validate` runs as a
-CI check on spec changes.
-
-```text
-/openspec-propose "user can reset password by email"    # spec: proposal + design + tasks
-# review it, then create openspec/changes/<id>/APPROVED.md
-/openspec-apply-change                                  # TDD implementation from tasks.md
-/verify-feature <id>                                    # reviews ∥ tests ∥ device ∥ docs
-/openspec-archive-change                                # fold the change into the specs
-```
-
-(Codex invokes OpenSpec skills as `$openspec-propose` etc.; Claude/Copilot use `/openspec-…`.)
-
-How each tool behaves, per agent, with a worked feature and a copy-paste prompt:
-[docs/setup-from-zero.md](docs/setup-from-zero.md#how-each-tool-is-used). Guides scaffolded
-into your project: `docs/guides/develop-a-feature.md` · `docs/guides/test-a-feature.md`.
-
 ## Optional extras
 
-Opt-in flags (`--with-all-extras` enables all three; interactive setup asks, defaulting to no):
+Opt-in flags (`--with-all-extras` enables both; interactive setup asks, defaulting to no):
 
 | Extra | Does | Cost / notes | Flag |
 |---|---|---|---|
 | [graphify](https://github.com/Graphify-Labs/graphify) | Queryable code knowledge graph: `graphify query "how does auth work"`, `path`, `explain` | Python/uv dependency; rebuild after code changes (`graphify update .`); graph is gitignored | `--with-graphify` |
 | [Claude guardrail hooks](templates/claude/hooks/) | Deny reading or editing secret files with the file tools (`.env`, keys, credentials) and dangerous shell commands (`rm -rf /`, `curl … \| sh`, force-push to main) — deterministic, Claude only | A secret read through the shell (`cat .env`) is outside the path guard | `--with-hooks` |
-| Process hooks | Block production edits while the branch's OpenSpec change lacks `APPROVED.md`; refuse to stop on a red build (`ADK_PROCESS_OFF=1` bypass) | Claude only | `--with-process-hooks` |
 
 Extras stick: once a project has graphify or the hooks, a later run keeps them without the
-flag (a teammate's clone included), and `--no-graphify` turns graphify off again. A project
-bootstrapped by an older kit version with graphify keeps it the same way.
+flag (a teammate's clone included), and `--no-graphify` turns graphify off again.
+
+The process hooks of earlier versions (an approval-file gate and a red-build stop hook) are
+retired: the workflow is enforced by `CLAUDE.md` and the CI check. `--with-process-hooks`
+is accepted and ignored, and a project that has those hooks loses them on its next run.
+
+## Good to know
+
+- **One OpenSpec version.** The kit installs the version it pins (2.1.0, in
+  `lib/install_openspec.sh`) and writes the same number into the CI check, so a spec
+  cannot pass on your machine and fail in CI. `--openspec-version=X` (or
+  `ADK_OPENSPEC_VERSION`) changes both. It arrives as OpenSpec's standalone binary in
+  `~/.local/bin`, which needs no Node; the npm package is the fallback and needs Node
+  22.20 or newer. If another `openspec` comes first on your PATH, setup says so and
+  removes nothing.
+- **No model is pinned** unless you pass `--claude-model=NAME`.
+- **ponytail in subagents.** `PONYTAIL_DEFAULT_MODE=off` is read when a session starts.
+  ponytail before 4.10.3 kept the resulting mode in one file for the whole machine, so a
+  subagent could still run with the mode another project left on. From 4.10.3 the mode is
+  kept per project. Setup updates an installed ponytail and warns if it is still older.
+- **`/openspec-*` skills from an earlier setup** stay where OpenSpec put them
+  (`~/.agents/skills/`, linked from `~/.claude/skills/`), visible in every project and
+  unused here. `update.sh` names them; delete them if no other project of yours uses them.
 
 ## Reference
-- **Slash commands** (where enabled): `/pr-review`, `/deep-test`, `/security-audit` (no API key), `/progress-report`, `/repeatable-task`, `/report-html`, `/fill-agents` (fill `AGENTS.md` from the repo), `/update-tools`, `/review-fresh`, `/verify-feature`. Codex uses `/prompts:<name>`.
+- **Slash commands** (where enabled): `/fill-agents` (fill `AGENTS.md` from the repo), `/pr-review`, `/deep-test`, `/security-audit` (no API key), `/progress-report`, `/repeatable-task`, `/report-html`, `/update-tools`, `/review-fresh`, `/verify-feature` (optional deeper pass). Codex uses `/prompts:<name>`.
 - **HTML reports/plans:** ask any report/plan command for HTML — or run `/report-html <topic|file>` — for a styled, self-contained `.html` (Catppuccin Mocha) under `docs/reports/`. The house style lives in `AGENTS.md` → Output formats.
-- **Options & conflict handling:** `./setup.sh --help`. Re-running is safe (idempotent; tracked in `.ai-dev-kit-manifest`): `AGENTS.md` and an edited `copilot-setup-steps.yml` are never overwritten, and a file of your own that collides with a kit file is asked about (`--on-conflict=prompt|backup|skip|overwrite`; `--yes` backs it up to `*.adk-bak` and replaces it).
-- **Update tools:** `~/.ai-dev-kit/update.sh .` (or `/update-tools`) — upgrades the OpenSpec CLI the way it was installed and refreshes the project's skills, updates the Superpowers and ponytail plugins in Claude Code, upgrades graphify/rebuilds the graph where enabled, and cleans up anything an older kit version left (retired commands, old MCP entries). Add `--dry-run` to preview.
-- **Uninstall:** `~/.ai-dev-kit/uninstall.sh .` (add `--dry-run` to preview) — restores backups, removes the files the kit created, strips its `.gitignore`/hook entries. Your `openspec/` specs are never touched; OpenSpec skills go only if the kit installed them; `graphify-out/` stays unless you pass `--with-graphify`. It also removes the kit's Codex prompts from `~/.codex/prompts/`, which other projects share.
-- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 170 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
-- **Docs:** [set up from zero + how each tool is used](docs/setup-from-zero.md) · [how each agent reads its config](docs/single-source-of-truth.md) · [design](docs/DESIGN.md) · [tool catalog](docs/related-tools.md) · [test plan](docs/test-plan.html).
+- **Options & conflict handling:** `./setup.sh --help`. A file of your own that collides with a kit file is asked about (`--on-conflict=prompt|backup|skip|overwrite`); `--yes` keeps it. `backup` copies yours to `*.adk-bak` first.
+- **Update:** `~/.ai-dev-kit/update.sh .` (or `/update-tools`) — moves the OpenSpec CLI to the pinned version, updates the Superpowers and ponytail plugins in Claude Code, upgrades graphify and rebuilds the graph where enabled, cleans up what an older kit version left, and refreshes the kit's own files in the project (yours are kept). Add `--dry-run` to preview.
+- **Uninstall:** `~/.ai-dev-kit/uninstall.sh .` (add `--dry-run` to preview) — restores backups, removes the files the kit created and you did not change, strips its blocks from `CLAUDE.md` and `.gitignore` and its keys from `.claude/settings.json`. A file you edited after the kit wrote it (a filled-in `AGENTS.md`, a roadmap with rows) stays, and so does everything under `openspec/`. `graphify-out/` stays unless you pass `--with-graphify`. It also removes the kit's Codex prompts from `~/.codex/prompts/`, which other projects share.
+- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 300 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
+- **Docs:** [set up from zero, new project or existing, and the process lane by lane](docs/setup-from-zero.md) · [how each agent reads its config](docs/single-source-of-truth.md) · [design](docs/DESIGN.md) · [tool catalog](docs/related-tools.md) · [test plan](docs/test-plan.html).

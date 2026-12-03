@@ -4,14 +4,14 @@ Tools that fit ai-dev-kit's model: installable per agent
 (Claude Code / Codex / Copilot), cross-agent where possible.
 
 > Verified against primary sources (each tool's own repo / docs). The kit's
-> defaults are [Superpowers](https://github.com/obra/superpowers) (workflow),
-> [ponytail](https://github.com/DietrichGebert/ponytail) (minimal code),
-> [OpenSpec](https://github.com/Fission-AI/OpenSpec) (spec layer), on the
-> [AGENTS.md](https://agents.md/) standard.
+> defaults are [Superpowers](https://github.com/obra/superpowers) (design, plan,
+> implementation, code review), [ponytail](https://github.com/DietrichGebert/ponytail)
+> (over-engineering review), [OpenSpec](https://github.com/Fission-AI/OpenSpec) (the main
+> spec and a record of each large change), on the [AGENTS.md](https://agents.md/) standard.
 
 **Wired into setup** (reversible via `uninstall.sh`): the three defaults above, the
-opt-in extras `--with-graphify` (code knowledge graph), `--with-hooks` (Claude
-guardrails), `--with-process-hooks` (OpenSpec approval + red-build gates), plus an
+opt-in extras `--with-graphify` (code knowledge graph) and `--with-hooks` (Claude
+guardrails), plus an
 always-installed cross-agent `/security-audit` command (no API key). **Context7**
 and **Serena** are *not* wired — add them manually if wanted. (Serena was evaluated
 and dropped: heavy uv+Python+per-language-LSP footprint. GitHub's spec-kit was
@@ -23,9 +23,9 @@ replaced by OpenSpec as the spec layer.) Everything else below is reference/opti
 
 | Tool | What it adds | Install | Agents |
 |---|---|---|---|
-| [OpenSpec](https://github.com/Fission-AI/OpenSpec) | Default spec layer (wired): change proposals with specs/design/tasks, `openspec validate`, archive-into-specs | installed by setup (`openspec init --tools <agents>`, skills kept in the repo) | all (skills in `.agents/skills/`) |
+| [OpenSpec](https://github.com/Fission-AI/OpenSpec) | Default spec layer (wired): the main spec in `openspec/specs/`, a folder per large change, `openspec validate --strict`, archive-into-specs | installed by setup at a pinned version (`openspec init --tools none`: the CLI only, no skills) | all (a CLI) |
 | [Context7 MCP](https://github.com/upstash/context7) | Up-to-date, version-specific library docs/API examples injected at runtime — kills outdated/hallucinated APIs | Remote MCP URL `https://mcp.context7.com/mcp` (no install) | all (MCP) |
-| [ponytail](https://github.com/DietrichGebert/ponytail) | Lazy-senior-dev skill: agent writes minimal code (YAGNI, stdlib/native first) — ~50% less code, stays safe. Complements Superpowers (methodology → less of it) | installed by setup by default, through each agent's plugin CLI | all (plugin + `AGENTS.md`) |
+| [ponytail](https://github.com/DietrichGebert/ponytail) | Lazy-senior-dev skill (YAGNI, stdlib/native first). The kit uses its review, `/ponytail-review`, as the over-engineering review of the medium and large lanes, and switches its always-on mode off per project | installed by setup by default, through each agent's plugin CLI | all (plugin) |
 | [Serena](https://github.com/oraios/serena) *(not wired — removed)* | LSP-backed semantic symbol nav + precise cross-file edits (40+ langs) — live intelligence vs. graphify's static graph | manual: `uvx --from git+https://github.com/oraios/serena serena-mcp-server` as an MCP entry (heaviest: uv+Python+LSP) | all (MCP) |
 | [claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | Diff-aware semantic vuln scan on PRs (first-party) | GitHub Action `anthropics/claude-code-security-review` | CI (needs `CLAUDE_API_KEY`; local `/security-review` uses Max instead) |
 
@@ -84,6 +84,6 @@ replaced by OpenSpec as the spec layer.) Everything else below is reference/opti
 
 ## Current wiring
 - **Wired (default):** Superpowers, ponytail, OpenSpec; always-on `/security-audit`.
-- **Wired (opt-in flags):** graphify (`--with-graphify`), Claude guardrail hooks (`--with-hooks`), process hooks (`--with-process-hooks`).
+- **Wired (opt-in flags):** graphify (`--with-graphify`), Claude guardrail hooks (`--with-hooks`).
 - **Not wired (add manually if wanted):** Context7 (one MCP entry; for fast-moving deps), Serena (heavy LSP footprint — removed).
 - **Reference only:** the optional/skip tools above (Repomix, Gitingest, GitHub MCP, etc.).
