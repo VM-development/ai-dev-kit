@@ -25,11 +25,13 @@ _PRIOR_SUMS=""       # its "sum <cksum> <path>" lines
 _WROTE=""            # paths written in this run, one per line
 _YOURS=""            # paths the kit created and found changed in this run: kept as yours
 _KIT_CLAUDE_MODEL="" # the model the kit pinned in .claude/settings.json, if it pinned one
+_PRIOR_CODEX_PROMPTS="" # the commands whose Codex prompts the last run was responsible for
 _load_prior_manifest() {
   local m="$TARGET_DIR/.ai-dev-kit-manifest"
   if [ -f "$m" ]; then _PRIOR_MANIFEST="$(cat "$m")"; else _PRIOR_MANIFEST=""; fi
   _PRIOR_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
   _KIT_CLAUDE_MODEL="$(sed -n 's/^CLAUDE_MODEL=//p' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null | head -n1 || true)"
+  _PRIOR_CODEX_PROMPTS="$(sed -n 's/^CODEX_PROMPTS=//p' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null | head -n1 || true)"
   _WROTE=""; _YOURS=""
 }
 
@@ -206,9 +208,17 @@ _write_command_codex() {
   if [ -f "$dest" ] && ! grep -qxF '<!-- ai-dev-kit:command -->' "$dest" 2>/dev/null; then
     case "${ON_CONFLICT:-prompt}" in
       overwrite) ;;
-      backup)    backup_once "$dest" ;;
+      backup)    if [ -e "$dest.adk-bak" ]; then      # a backup is made once, never overwritten
+                   log_warn "${dest/#$HOME/~} exists (yours) and its .adk-bak already holds an earlier copy - kept."
+                   rm -f "$tmp"; return 0
+                 fi
+                 backup_once "$dest" ;;
       *)         log_info "${dest/#$HOME/~} exists (yours) - kept."; rm -f "$tmp"; return 0 ;;
     esac
+  elif [ ! -e "$dest" ] && [ -n "${ADK_KEEP_REMOVED:-}" ]; then
+    # update.sh: a prompt this project already had is gone because you removed it, and
+    # stays removed; one for a command the kit added since (not on record) is written.
+    case " $_PRIOR_CODEX_PROMPTS " in *" $name "*) rm -f "$tmp"; return 0 ;; esac
   fi
   put_file "$tmp" "$dest"
 }
@@ -287,6 +297,9 @@ resolve_local_mode() {
 #   AGENTS=...  the agents this project was set up for (update.sh scaffolds for the same).
 #   CLAUDE_MODEL=...  the model the kit pinned in .claude/settings.json, if any: the one
 #               uninstall takes out. A model you set yourself is not recorded and stays.
+#   CODEX_PROMPTS=...  the commands whose prompts this run kept in ~/.codex/prompts/.
+#               That folder is outside the project and has no manifest; this line is how
+#               update.sh tells a prompt you removed from one the kit has added since.
 #   sum <cksum> <path>  a file in the manifest, as the kit last wrote it. One written in
 #               this run gets a fresh checksum; one that was kept carries its old line,
 #               so a file you changed keeps counting as changed. A file from an older
@@ -300,6 +313,7 @@ config_step() {
     echo "OPENSPEC=${owned:+1}"
     echo "AGENTS=${ADK_AGENTS:-}"
     echo "CLAUDE_MODEL=$_KIT_CLAUDE_MODEL"
+    echo "CODEX_PROMPTS=${EN_CODEX:+$ADK_COMMANDS}"
     while IFS= read -r rel; do
       [ -f "$TARGET_DIR/$rel" ] || continue
       case $'\n'"$_WROTE"$'\n' in

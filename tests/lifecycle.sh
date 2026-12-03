@@ -506,6 +506,22 @@ scaffold "$T9y"
 check "--yes keeps a Codex prompt of your own" "[ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md')\" = 'my own prompt' ] && [ ! -e '$T9y/.codex-home/prompts/pr-review.md.adk-bak' ] && grep -qx '<!-- ai-dev-kit:command -->' '$T9y/.codex-home/prompts/deep-test.md'"
 ON_CONFLICT=backup scaffold "$T9y"
 check "... and --on-conflict=backup replaces it, with a backup" "grep -qx '<!-- ai-dev-kit:command -->' '$T9y/.codex-home/prompts/pr-review.md' && [ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md.adk-bak')\" = 'my own prompt' ]"
+printf 'my prompt, rewritten\n' > "$T9y/.codex-home/prompts/pr-review.md"
+ON_CONFLICT=backup scaffold "$T9y"
+check "a Codex prompt backup is never overwritten either: the prompt is kept" "[ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md')\" = 'my prompt, rewritten' ] && [ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md.adk-bak')\" = 'my own prompt' ]"
+uninstall "$T9y" --yes
+check "uninstall does not put an old backup over a prompt you rewrote" "[ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md')\" = 'my prompt, rewritten' ] && [ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md.adk-bak')\" = 'my own prompt' ]"
+T9z="$(newdir)"; scaffold "$T9z"; rm -f "$T9z/.codex-home/prompts/deep-test.md"
+update "$T9z" --yes
+check "update.sh does not bring back a Codex prompt you removed" "[ ! -e '$T9z/.codex-home/prompts/deep-test.md' ] && [ -f '$T9z/.codex-home/prompts/pr-review.md' ]"
+scaffold "$T9z"
+check "... setup does"                      "[ -f '$T9z/.codex-home/prompts/deep-test.md' ]"
+check "the commands whose Codex prompts this project got are on record" "grep -q '^CODEX_PROMPTS=.*deep-test' '$T9z/.ai-dev-kit-config'"
+{ grep -v '^CODEX_PROMPTS=' "$T9z/.ai-dev-kit-config"; echo 'CODEX_PROMPTS=pr-review'; } > "$T9z/.cfg"; mv "$T9z/.cfg" "$T9z/.ai-dev-kit-config"
+rm -f "$T9z/.codex-home/prompts/deep-test.md" "$T9z/.codex-home/prompts/pr-review.md"   # as after a kit that shipped pr-review only
+update "$T9z" --yes
+check "update.sh does write the prompt of a command the kit added since" "[ -f '$T9z/.codex-home/prompts/deep-test.md' ] && [ ! -e '$T9z/.codex-home/prompts/pr-review.md' ]"
+scaffold "$T9z"
 T9s="$(newdir)"; mkdir -p "$T9s/.claude"          # committed by a team: already says off, laid out its own way
 printf '{ "permissions": {"allow": []},\n      "env": {"PONYTAIL_DEFAULT_MODE": "off", "TZ": "UTC"} }\n' > "$T9s/.claude/settings.json"
 before="$(cksum < "$T9s/.claude/settings.json")"

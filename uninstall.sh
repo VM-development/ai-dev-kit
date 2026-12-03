@@ -191,6 +191,10 @@ remove_codex_prompts() {
   for c in $ADK_COMMANDS $ADK_LEGACY_COMMANDS; do
     abs="$dir/$c.md"; bak="$dir/$c.md.adk-bak"
     if [ -e "$bak" ]; then
+      # (The backup goes back only over the kit's own prompt - never over one you wrote since.)
+      if [ -e "$abs" ] && ! grep -qxF '<!-- ai-dev-kit:command -->' "$abs" 2>/dev/null; then
+        log_warn "kept ~/.codex/prompts/$c.md as it is (yours); your earlier copy is still in $c.md.adk-bak"; continue
+      fi
       if is_dry; then log_info "[dry] restore codex prompt $c"; continue; fi
       mv -f "$bak" "$abs"; log_success "restored ~/.codex/prompts/$c.md"
     elif [ -f "$abs" ] && grep -qxF '<!-- ai-dev-kit:command -->' "$abs" 2>/dev/null; then
