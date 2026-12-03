@@ -253,8 +253,9 @@ if [ -f "$MANIFEST" ]; then
     log_dim "[dry] refresh the kit's own files for:${EN_CLAUDE:+ claude}${EN_CODEX:+ codex}${EN_COPILOT:+ copilot} (yours are kept)"
   else
     # Nothing is asked and no model is named here: models are setup.sh's to set.
-    ASSUME_YES=1; ON_CONFLICT=skip; CLAUDE_MODEL=""; CODEX_MODEL=""; CODEX_REASONING=""
-    export TARGET_DIR EN_CLAUDE EN_CODEX EN_COPILOT ASSUME_YES ON_CONFLICT CLAUDE_MODEL CODEX_MODEL CODEX_REASONING
+    # A kit file you removed stays removed (ADK_KEEP_REMOVED): bringing it back is setup's job.
+    ASSUME_YES=1; ON_CONFLICT=skip; CLAUDE_MODEL=""; CODEX_MODEL=""; CODEX_REASONING=""; ADK_KEEP_REMOVED=1
+    export TARGET_DIR EN_CLAUDE EN_CODEX EN_COPILOT ASSUME_YES ON_CONFLICT CLAUDE_MODEL CODEX_MODEL CODEX_REASONING ADK_KEEP_REMOVED
     # shellcheck source=/dev/null
     . "$ADK_ROOT/lib/scaffold.sh"
     scaffold_project

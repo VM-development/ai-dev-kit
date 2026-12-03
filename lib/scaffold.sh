@@ -65,6 +65,16 @@ _keep_as_yours() {
   _YOURS="$_YOURS"$'\n'"$1"
 }
 
+# _removed_by_you <rel> : update.sh only (ADK_KEEP_REMOVED). The kit created this file on
+# an earlier run and it is gone now: you removed it, and an update does not bring it
+# back. It keeps its line in the manifest, so the update after this one knows too.
+# setup.sh does recreate it - setting a project up is what that is for.
+_removed_by_you() {
+  [ -n "${ADK_KEEP_REMOVED:-}" ] && _kit_owns "$1" && [ ! -e "$TARGET_DIR/$1" ] || return 1
+  keep_manifest "$1"
+  log_dim "$1 was removed here - left that way (setup.sh brings it back)."
+}
+
 # should_write <abs> <rel> : decide whether to (over)write a managed file.
 #   - no existing file                       -> write
 #   - exactly what a kit wrote (_untouched)  -> write: the normal re-run update. This holds
@@ -75,7 +85,10 @@ _keep_as_yours() {
 # Returns 0 to proceed (caller writes + records), 1 to skip.
 should_write() {
   local abs="$1" rel="$2" policy="${ON_CONFLICT:-prompt}" whose="yours"
-  [ -e "$abs" ] || return 0
+  if [ ! -e "$abs" ]; then
+    if _removed_by_you "$rel"; then return 1; fi
+    return 0
+  fi
   _untouched "$abs" "$rel" && return 0
   if _kit_owns "$rel"; then
     whose="changed since ai-dev-kit wrote it"
@@ -187,10 +200,16 @@ _write_command_codex() {
     sed 's/__ARG__/$ARGUMENTS/g' "$body" | _filter_graphify
     printf '\n<!-- ai-dev-kit:command -->\n'   # ownership marker (global dir, not in manifest)
   } > "$tmp"
-  # Back up a genuine pre-existing USER prompt (one we didn't write) so it's recoverable.
-  # Match the exact marker line, so a user prompt that merely mentions the string in prose
-  # is still treated as theirs and backed up.
-  if [ -f "$dest" ] && ! grep -qxF '<!-- ai-dev-kit:command -->' "$dest" 2>/dev/null; then backup_once "$dest"; fi
+  # A prompt of that name that the kit did not write is yours, like a project file:
+  # kept, unless --on-conflict asks for a replacement (backup keeps a copy first). The
+  # exact marker line decides, so a prompt that only mentions the string stays yours.
+  if [ -f "$dest" ] && ! grep -qxF '<!-- ai-dev-kit:command -->' "$dest" 2>/dev/null; then
+    case "${ON_CONFLICT:-prompt}" in
+      overwrite) ;;
+      backup)    backup_once "$dest" ;;
+      *)         log_info "${dest/#$HOME/~} exists (yours) - kept."; rm -f "$tmp"; return 0 ;;
+    esac
+  fi
   put_file "$tmp" "$dest"
 }
 
@@ -408,6 +427,7 @@ scaffold_docs() {
       _kit_owns "$rel" && keep_manifest "$rel"     # same manifest position on every run
       continue
     fi
+    if _removed_by_you "$rel"; then continue; fi
     render_template "$ADK_ROOT/templates/$rel.tmpl" "$TARGET_DIR/$rel"
     record_manifest "$rel"
   done
@@ -482,6 +502,30 @@ _merge_claude_settings() {
   return 0
 }
 
+# .claude/settings.json: created when it is not there, merged into when it is - the
+# kit's own from an earlier run, or yours. Never replaced.
+scaffold_claude_settings() {
+  local cs=".claude/settings.json" owned=""
+  if _removed_by_you "$cs"; then return 0; fi
+  if [ ! -e "$TARGET_DIR/$cs" ]; then
+    render_template "$ADK_ROOT/templates/claude/settings.json.tmpl" "$TARGET_DIR/$cs"
+    record_manifest "$cs"; owned=1
+  elif _kit_owns "$cs"; then
+    keep_manifest "$cs"; owned=1
+  fi
+  # Which model is the kit's, so that uninstall takes out that one and no other: the one
+  # --claude-model names now, else the one recorded earlier, else - in a file that an
+  # older kit created, which always pinned one - the one the file holds.
+  if [ -n "${CLAUDE_MODEL:-}" ]; then
+    _KIT_CLAUDE_MODEL="$CLAUDE_MODEL"
+  elif [ -z "$_KIT_CLAUDE_MODEL" ] && _kit_owns "$cs" && has_cmd python3 \
+       && ! grep -q '^AGENTS=' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null; then
+    _KIT_CLAUDE_MODEL="$(python3 -c 'import json, sys
+print(json.load(open(sys.argv[1])).get("model") or "")' "$TARGET_DIR/$cs" 2>/dev/null || true)"
+  fi
+  _merge_claude_settings "$TARGET_DIR/$cs" "$owned"
+}
+
 # Refresh only the two values the kit manages in a config.toml it created on an earlier
 # run; MCP servers and anything else added since are kept.
 _refresh_codex_model() {
@@ -514,7 +558,8 @@ _has_own_workflow() {
   awk '
     /^<!-- >>> ai-dev-kit:[a-z-]+ >>> -->$/ { kit = 1; next }
     /^<!-- <<< ai-dev-kit:[a-z-]+ <<< -->$/ { kit = 0; next }
-    !kit && /^#+ / && tolower($0) ~ /(^|[^a-z])lanes?([^a-z]|$)/ { found = 1 }
+    /^```/ { code = !code; next }                       # a "# comment" in a code block is no heading
+    !kit && !code && /^#+ / && tolower($0) ~ /(^|[^a-z])lanes?([^a-z]|$)/ { found = 1 }
     END { exit !found }
   ' "$1"
 }
@@ -533,6 +578,7 @@ ensure_claude_md() {
   # Snapshot a genuine pre-existing (non-kit) CLAUDE.md once — even if it already
   # starts with @AGENTS.md — so uninstall restores it instead of deleting it.
   if [ -f "$f" ] && ! _kit_owns "CLAUDE.md"; then backup_once "$f"; fi
+  if _removed_by_you "CLAUDE.md"; then return 0; fi
   if [ ! -f "$f" ]; then
     printf '@AGENTS.md\n' > "$f"
   elif ! head -n1 "$f" | grep -qxF '@AGENTS.md'; then
@@ -541,10 +587,10 @@ ensure_claude_md() {
     cat "$f" >> "$tmp"
     put_file "$tmp" "$f"
   fi
-  # The workflow: how work is done here, lane by lane. A CLAUDE.md that already
-  # describes its own lanes keeps them, and gets no second workflow.
-  if _has_own_workflow "$f"; then
-    remove_block "$f" "claude-workflow" "<!--" "-->"
+  # The workflow: how work is done here, lane by lane. The kit's block is refreshed where
+  # it already is. Where it is not, a CLAUDE.md that describes its own lanes keeps them
+  # and gets no second workflow; to use your own instead of the kit's, delete the block.
+  if ! grep -qF 'ai-dev-kit:claude-workflow' "$f" && _has_own_workflow "$f"; then
     log_info "CLAUDE.md describes its own lanes - the kit's workflow is not added."
   else
     # The first time, lift the notes block so that the workflow lands above it.
@@ -581,7 +627,9 @@ scaffold_project() {
   ADK_MANIFEST="$(mktemp)"; export ADK_MANIFEST
 
   # 1. AGENTS.md - single source of truth (incl. Standards). Never clobber an existing one.
-  if [ ! -f "$TARGET_DIR/AGENTS.md" ]; then
+  if _removed_by_you "AGENTS.md"; then
+    :
+  elif [ ! -f "$TARGET_DIR/AGENTS.md" ]; then
     _render "$KIT/templates/AGENTS.md.tmpl" "$TARGET_DIR/AGENTS.md"
     record_manifest "AGENTS.md"
     log_success "AGENTS.md created - fill in the {{...}} placeholders (/fill-agents does it from the code)."
@@ -593,24 +641,7 @@ scaffold_project() {
   # 2. Claude Code. settings.json is never replaced: a new one is created, an existing
   #    one - the kit's from an earlier run, or yours - gets the kit's keys merged in.
   if [ -n "${EN_CLAUDE:-}" ]; then
-    local cs=".claude/settings.json" cs_owned=""
-    if [ ! -e "$TARGET_DIR/$cs" ]; then
-      render_template "$KIT/templates/claude/settings.json.tmpl" "$TARGET_DIR/$cs"
-      record_manifest "$cs"; cs_owned=1
-    elif _kit_owns "$cs"; then
-      keep_manifest "$cs"; cs_owned=1
-    fi
-    # Which model is the kit's, so that uninstall takes out that one and no other: the
-    # one --claude-model names now, else the one recorded earlier, else - in a file that
-    # an older kit created, which always pinned one - the one the file holds.
-    if [ -n "${CLAUDE_MODEL:-}" ]; then
-      _KIT_CLAUDE_MODEL="$CLAUDE_MODEL"
-    elif [ -z "$_KIT_CLAUDE_MODEL" ] && _kit_owns "$cs" && has_cmd python3 \
-         && ! grep -q '^AGENTS=' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null; then
-      _KIT_CLAUDE_MODEL="$(python3 -c 'import json, sys
-print(json.load(open(sys.argv[1])).get("model") or "")' "$TARGET_DIR/$cs" 2>/dev/null || true)"
-    fi
-    _merge_claude_settings "$TARGET_DIR/$cs" "$cs_owned"
+    scaffold_claude_settings
     ensure_claude_md "$TARGET_DIR/CLAUDE.md"
     log_success "Claude Code -> CLAUDE.md (@AGENTS.md import) + .claude/settings.json (ponytail off by default${CLAUDE_MODEL:+; model=$CLAUDE_MODEL})"
   fi

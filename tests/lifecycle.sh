@@ -492,6 +492,20 @@ check "a CLAUDE.md from an older kit gets the workflow, above its notes block" "
 check "... and the notes block itself is unchanged" "[ \"$old_notes\" = \"\$(sed -n '/ai-dev-kit:claude-notes >>>/,\$p' '$T9u/CLAUDE.md' | cksum)\" ]"
 T9n="$(newdir)"; scaffold "$T9n"
 check "... so the file equals a new project's" "cmp -s '$T9u/CLAUDE.md' '$T9n/CLAUDE.md'"
+printf '\n## Our fast lane for hotfixes\n\nPage the on-call first.\n' >> "$T9n/CLAUDE.md"
+scaffold "$T9n"
+check "a heading about lanes, added beside the kit's workflow, does not remove it" "[ \$(grep -c 'ai-dev-kit:claude-workflow' '$T9n/CLAUDE.md') -eq 2 ] && grep -qx '## Pick a lane first' '$T9n/CLAUDE.md' && grep -qx '## Our fast lane for hotfixes' '$T9n/CLAUDE.md'"
+T9c="$(newdir)"; printf '# Notes\n\n```bash\n# take the fast lane\nmake deploy\n```\n' > "$T9c/CLAUDE.md"
+scaffold "$T9c"
+check "the word in a code block is not a heading: the workflow is added" "grep -q 'ai-dev-kit:claude-workflow' '$T9c/CLAUDE.md' && grep -q 'take the fast lane' '$T9c/CLAUDE.md'"
+T9t="$(newdir)"; mkdir -p "$T9t/docs"; printf 'our PR template\n' > "$T9t/docs/pull_request_template.md"
+scaffold "$T9t"
+check "a PR template in docs/ counts too: none is written to .github/" "[ ! -e '$T9t/.github/pull_request_template.md' ] && [ ! -e '$T9t/.github/PULL_REQUEST_TEMPLATE.md' ]"
+T9y="$(newdir)"; mkdir -p "$T9y/.codex-home/prompts"; printf 'my own prompt\n' > "$T9y/.codex-home/prompts/pr-review.md"
+scaffold "$T9y"
+check "--yes keeps a Codex prompt of your own" "[ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md')\" = 'my own prompt' ] && [ ! -e '$T9y/.codex-home/prompts/pr-review.md.adk-bak' ] && grep -qx '<!-- ai-dev-kit:command -->' '$T9y/.codex-home/prompts/deep-test.md'"
+ON_CONFLICT=backup scaffold "$T9y"
+check "... and --on-conflict=backup replaces it, with a backup" "grep -qx '<!-- ai-dev-kit:command -->' '$T9y/.codex-home/prompts/pr-review.md' && [ \"\$(cat '$T9y/.codex-home/prompts/pr-review.md.adk-bak')\" = 'my own prompt' ]"
 T9s="$(newdir)"; mkdir -p "$T9s/.claude"          # committed by a team: already says off, laid out its own way
 printf '{ "permissions": {"allow": []},\n      "env": {"PONYTAIL_DEFAULT_MODE": "off", "TZ": "UTC"} }\n' > "$T9s/.claude/settings.json"
 before="$(cksum < "$T9s/.claude/settings.json")"
@@ -659,6 +673,9 @@ T15i="$(newdir)"; : > "$CALLS"                # no --yes: questions would be ask
 ( cd "$T15i" && HOME="$T15i/.home" CODEX_HOME="$T15i/.codex-home" notty bash "$KIT/setup.sh" "$T15i" --agents=claude --no-gitignore --no-extras >"$LOG" 2>&1 ) || fail "setup without --yes exits 0"
 check "Superpowers is installed without asking" "called 'claude plugin install superpowers@superpowers-marketplace' && ! grep -qi 'Install Superpowers' '$LOG'"
 check "... and nothing else is asked either" "! grep -q '\[y/n\]' '$LOG'"
+T15q="$(newdir)"; mkdir -p "$T15q/docs/guides"; printf 'my guide\n' > "$T15q/docs/guides/develop-a-feature.md"
+( cd "$T15q" && HOME="$T15q/.home" CODEX_HOME="$T15q/.codex-home" notty bash "$KIT/setup.sh" "$T15q" --agents=claude --no-gitignore --no-extras >"$LOG" 2>&1 ) || fail "setup without --yes, beside a file of yours, exits 0"
+check "without --yes a file of yours is asked about, and the default keeps it" "grep -q 'docs/guides/develop-a-feature.md already exists' '$LOG' && [ \"\$(cat '$T15q/docs/guides/develop-a-feature.md')\" = 'my guide' ] && [ ! -e '$T15q/docs/guides/develop-a-feature.md.adk-bak' ]"
 check "default: ponytail off, no model pinned" "json '$T15/.claude/settings.json' 'd[\"env\"] == {\"PONYTAIL_DEFAULT_MODE\": \"off\"} and \"model\" not in d'"
 setup "$T15" --agents=claude --claude-model=claude-test-9 || fail "setup --claude-model exits 0"
 check "--claude-model: pinned on request"   "json '$T15/.claude/settings.json' 'd[\"model\"] == \"claude-test-9\" and d[\"env\"] == {\"PONYTAIL_DEFAULT_MODE\": \"off\"}'"
@@ -771,6 +788,16 @@ check "update.sh: the run after changes nothing" "[ \"\$before\" = \"\$(snapshot
 TL5="$(newdir)"; legacy "$TL5"; before="$(snapshot "$TL5")"
 update "$TL5" --dry-run
 check "update.sh --dry-run: the project is left as it is" "[ \"\$before\" = \"\$(snapshot '$TL5')\" ]"
+check "update.sh: what the new kit adds arrives too" "[ -f '$TL4/.github/pull_request_template.md' ] && [ -f '$TL4/docs/roadmap.md' ] && [ -f '$TL4/docs/decisions/DECISIONS.md' ]"
+gone="docs/roadmap.md docs/guides/test-a-feature.md .claude/commands/deep-test.md .github/pull_request_template.md .codex/config.toml AGENTS.md"
+for f in $gone; do rm -f "$TL4/$f"; done           # ... then you remove some of the kit's files on purpose
+absent()    { local f; for f in $gone; do [ ! -e "$1/$f" ] || { echo "    (came back: $f)"; return 1; }; done; }
+update "$TL4" --yes
+check "update.sh does not bring back a kit file you removed" "absent '$TL4'"
+update "$TL4" --yes
+check "... on the update after that either" "absent '$TL4'"
+upgrade "$TL4"
+check "... setup does: that is what it is for" "[ -f '$TL4/docs/roadmap.md' ] && [ -f '$TL4/.claude/commands/deep-test.md' ] && [ -f '$TL4/AGENTS.md' ]"
 TL7="$(newdir)"; mkdir -p "$TL7/.codex"; printf 'model = "ours"\n' > "$TL7/.codex/config.toml"   # set up for three agents,
 scaffold "$TL7"; before="$(snapshot "$TL7")"                                                       # with a Codex config of its own
 update "$TL7" --yes
