@@ -83,8 +83,10 @@ remove_managed() {
   abs="$TARGET_DIR/$rel"; bak="$TARGET_DIR/$rel.adk-bak"
   if [ -e "$abs" ]; then kit_wrote "$abs" "$rel" "$RECORDED_SUMS" || wrote=$?; fi
   if [ -e "$bak" ]; then
-    if [ "$wrote" -ne 0 ]; then
+    if [ "$wrote" -eq 1 ]; then
       log_warn "kept $rel as it is (changed after ai-dev-kit replaced your file); your original is still in $rel.adk-bak"
+    elif [ "$wrote" -ne 0 ]; then
+      log_warn "kept $rel as it is (ai-dev-kit cannot tell whether you changed it since it replaced your file); your original is still in $rel.adk-bak"
     elif is_dry; then
       log_info "[dry] restore $rel (from .adk-bak)"
     else

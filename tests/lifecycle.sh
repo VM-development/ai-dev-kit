@@ -800,6 +800,9 @@ check "... unless you added to the kit's copy: then both stay, minus the kit's k
 TLd="$(newdir)"; legacy "$TLd"; rm -f "$TLd/.ai-dev-kit-config"; printf '{"mine":true}\n' > "$TLd/.claude/settings.json.adk-bak"
 uninstall "$TLd" --yes                           # ... from a kit so old that it kept no config file
 check "a project without a config file uninstalls all the same" "[ \"\$(cat '$TLd/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$TLd/.claude/commands' ]"
+TLe="$(newdir)"; legacy "$TLe"; printf 'model = "mine"\n' > "$TLe/.codex/config.toml.adk-bak"   # ... which had replaced your Codex config
+uninstall "$TLe" --yes
+check "a replaced file the kit cannot tell about: both copies stay, and it says why" "[ -f '$TLe/.codex/config.toml' ] && [ \"\$(cat '$TLe/.codex/config.toml.adk-bak')\" = 'model = \"mine\"' ] && grep -q '.codex/config.toml.*cannot tell' '$LOG' && ! grep -q '.codex/config.toml.*changed after' '$LOG'"
 TLm="$(newdir)"; git -C "$TLm" init -q -b master; commit "$TLm"                 # ... in a repository whose default branch is master
 git -C "$TLm" update-ref refs/remotes/origin/master HEAD; git -C "$TLm" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master
 legacy "$TLm"; upgrade "$TLm"
