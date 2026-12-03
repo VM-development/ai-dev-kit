@@ -577,7 +577,7 @@ _has_own_workflow() {
   awk '
     /^<!-- >>> ai-dev-kit:[a-z-]+ >>> -->$/ { kit = 1; next }
     /^<!-- <<< ai-dev-kit:[a-z-]+ <<< -->$/ { kit = 0; next }
-    /^```/ { code = !code; next }                       # a "# comment" in a code block is no heading
+    /^[ ]?[ ]?[ ]?(```|~~~)/ { code = !code; next }     # a "# comment" in a code block is no heading
     !kit && !code && /^#+ / && tolower($0) ~ /(^|[^a-z])lanes?([^a-z]|$)/ { found = 1 }
     END { exit !found }
   ' "$1"
