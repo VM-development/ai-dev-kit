@@ -97,11 +97,20 @@ Five kinds of file never go through that gate:
   `.ai-dev-kit-config` names the commands the last run handled, so `update.sh` leaves a
   prompt you deleted deleted and still writes the prompt of a command added since.
 
+The guardrail hooks are two things. The two scripts are ordinary kit files: once
+`--with-hooks` has installed them they go through the gate above on every run and on
+`update.sh`, flag or no flag. Their entries in `.claude/settings.json` are written only
+with the flag and are recognised by the names of the kit's four scripts (two guards,
+two retired), so a hook of your own - also one kept in `.claude/hooks/` - is never
+taken for the kit's.
+
 Two values in the CI check are the project's and stick across runs: the OpenSpec version
 (a run without `--openspec-version` follows the one the check names) and the push branch
 (the one the check names, else `origin/HEAD`, else `main`/`master`, else the only branch
 there is; never the branch that happens to be checked out). An older kit's untouched
-check is not asked for the branch: that kit wrote `main` into every project.
+check is not asked for the branch: that kit wrote `main` into every project. A run warns
+when the CI check or `copilot-setup-steps.yml` installs another OpenSpec version than
+the project's: the kit rewrites neither once it is yours.
 
 ## Layout
 ```

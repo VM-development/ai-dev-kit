@@ -170,7 +170,7 @@ Opt-in flags (`--with-all-extras` enables both; interactive setup asks, defaulti
 | Extra | Does | Cost / notes | Flag |
 |---|---|---|---|
 | [graphify](https://github.com/Graphify-Labs/graphify) | Queryable code knowledge graph: `graphify query "how does auth work"`, `path`, `explain` | Python/uv dependency; rebuild after code changes (`graphify update .`); graph is gitignored | `--with-graphify` |
-| [Claude guardrail hooks](templates/claude/hooks/) | Deny reading or editing secret files with the file tools (`.env`, keys, credentials) and dangerous shell commands (`rm -rf /`, `curl … \| sh`, force-push to main) — deterministic, Claude only | A secret read through the shell (`cat .env`) is outside the path guard | `--with-hooks` |
+| [Claude guardrail hooks](templates/claude/hooks/) | Deny reading or editing secret files with the file tools (`.env`, keys, credentials) and dangerous shell commands (`rm -rf /`, `curl … \| sh`, force-push to main) — deterministic, Claude only | A secret read through the shell (`cat .env`) is outside the path guard. Later runs and `update.sh` keep the two scripts current without the flag; a hook of your own, also one in `.claude/hooks/`, is never touched | `--with-hooks` |
 
 Extras stick: once a project has graphify or the hooks, a later run keeps them without the
 flag (a teammate's clone included), and `--no-graphify` turns graphify off again.
@@ -185,7 +185,9 @@ is accepted and ignored, and a project that has those hooks loses them on its ne
   `lib/install_openspec.sh`) and writes the same number into the CI check, so a spec
   cannot pass on your machine and fail in CI. `--openspec-version=X` (or
   `ADK_OPENSPEC_VERSION`) changes both, and the project then keeps that version: later
-  runs, `update.sh` and teammates follow the number in the CI check. It arrives as
+  runs, `update.sh` and teammates follow the number in the CI check. Two files are not
+  rewritten for you - a CI check you edited, and `copilot-setup-steps.yml`, which is
+  written once: a run names either one when it still installs another version. It arrives as
   OpenSpec's standalone binary in `~/.local/bin`, which needs no Node; the npm package
   is the fallback and needs Node 22.20 or newer. If a copy from another installer comes
   first on your PATH, setup and `update.sh` say so and leave it alone.
@@ -204,5 +206,5 @@ is accepted and ignored, and a project that has those hooks loses them on its ne
 - **Options & conflict handling:** `./setup.sh --help`. A file of your own that collides with a kit file is asked about (`--on-conflict=prompt|backup|skip|overwrite`); `--yes` keeps it. `backup` copies yours to `*.adk-bak` first, once: with a backup already in place the file is kept.
 - **Update:** `~/.ai-dev-kit/update.sh .` (or `/update-tools`) — moves the OpenSpec CLI to the project's pinned version, updates the Superpowers and ponytail plugins in Claude Code, upgrades graphify and rebuilds the graph where enabled, cleans up what an older kit version left (a retired file goes only while it is as the kit wrote it), and — where the project has the kit's manifest, on the machine that set it up — refreshes the kit's own files. Yours are kept, and a kit file you removed stays removed. Add `--dry-run` to preview.
 - **Uninstall:** `~/.ai-dev-kit/uninstall.sh .` (add `--dry-run` to preview) — removes the files the kit created and you did not change, puts back what it backed up, strips its blocks from `CLAUDE.md` and `.gitignore` and its keys from `.claude/settings.json`. A file you edited after the kit wrote it (a filled-in `AGENTS.md`, a roadmap with rows) stays, and so does everything under `openspec/`. `graphify-out/` stays unless you pass `--with-graphify`. It also removes the kit's Codex prompts from `~/.codex/prompts/`, which other projects share.
-- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 380 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
+- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 390 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
 - **Docs:** [set up from zero, new project or existing, and the process lane by lane](docs/setup-from-zero.md) · [how each agent reads its config](docs/single-source-of-truth.md) · [design](docs/DESIGN.md) · [tool catalog](docs/related-tools.md) · [test plan](docs/test-plan.html).
