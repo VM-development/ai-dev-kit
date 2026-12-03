@@ -283,10 +283,9 @@ check "codex prompts removed"               "[ -z \"\$(ls '$T/.codex-home/prompt
 echo "=== F) update.sh legacy cleanup ==="
 T4="$(newdir)"
 mkdir -p "$T4/.claude/commands" "$T4/.claude/agents" "$T4/docs" "$T4/graphify-out"
-echo x > "$T4/.claude/commands/research.md"
-echo x > "$T4/.claude/commands/ship-report.md"
-echo x > "$T4/.claude/agents/critic-rollback.md"
-echo x > "$T4/docs/delivery-process.md"
+tar -xzf "$KIT/tests/fixtures/kit-04bda19-retired.tar.gz" -C "$T4"    # retired files, as that kit wrote them
+echo 'our own notes on shipping' > "$T4/.claude/commands/ship-report.md"   # a retired name, your content
+echo '# our team rule' >> "$T4/.github/prompts/research.prompt.md"         # a retired prompt you edited
 printf '{"mcpServers":{"grep":{"type":"http","url":"https://x"},"mine":{"type":"http","url":"https://y"}}}\n' > "$T4/.mcp.json"
 printf '.mcp.json|mcpServers|grep\n' > "$T4/.ai-dev-kit-mcp"
 printf 'GRAPHIFY=\nOPENSPEC=\n' > "$T4/.ai-dev-kit-config"; echo '{}' > "$T4/graphify-out/graph.json"
@@ -295,9 +294,10 @@ printf 'body\n<!-- ai-dev-kit:command -->\n' > "$CH4/prompts/prepare.md"
 printf 'user prompt, no marker\n' > "$CH4/prompts/execute.md"
 update "$T4" --yes; update "$T4" --yes
 check "legacy claude command removed"       "[ ! -f '$T4/.claude/commands/research.md' ]"
-check "legacy ship-report removed"          "[ ! -f '$T4/.claude/commands/ship-report.md' ]"
 check "legacy critic agent removed"         "[ ! -f '$T4/.claude/agents/critic-rollback.md' ]"
 check "legacy process doc removed"          "[ ! -f '$T4/docs/delivery-process.md' ]"
+check "a file of yours under a retired name is not the kit's to delete" "[ \"\$(cat '$T4/.claude/commands/ship-report.md')\" = 'our own notes on shipping' ]"
+check "... nor a retired file you edited"   "grep -q 'our team rule' '$T4/.github/prompts/research.prompt.md'"
 check "marked codex prompt removed"         "[ ! -f '$CH4/prompts/prepare.md' ]"
 check "user codex prompt kept"              "[ -f '$CH4/prompts/execute.md' ]"
 check "kit MCP entry removed"               "! grep -q '\"grep\"' '$T4/.mcp.json'"

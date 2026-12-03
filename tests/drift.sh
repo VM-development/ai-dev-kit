@@ -35,20 +35,22 @@ if grep -qE '\{\{[A-Z_]+\}\}' "$example"; then
 fi
 echo "OK: examples/filled/AGENTS.md matches the template's sections"
 
-# The fixture is a whole project as a published kit left it. The upgrade recognises that
-# kit's untouched files by checksum, so every file in it at a path the list covers must
-# be in lib/legacy-sums.txt.
-fx="$(mktemp -d)"; tar -xzf "$root/tests/fixtures/kit-39c24f2.tar.gz" -C "$fx"
+# The fixtures hold files exactly as published kits left them. The upgrade recognises
+# such a kit's untouched files by checksum, so every file in a fixture at a path the list
+# covers must be in lib/legacy-sums.txt.
 covered=0
-while IFS= read -r f; do
-  grep -q " $f\$" "$root/lib/legacy-sums.txt" || continue        # a path the list does not cover
-  covered=$((covered + 1))
-  line="sum $(cksum < "$fx/$f" | tr ' ' :) $f"
-  grep -qxF "$line" "$root/lib/legacy-sums.txt" || { echo "FAIL: lib/legacy-sums.txt does not list: $line"; rm -rf "$fx"; exit 1; }
-done < <(cd "$fx" && find . -type f | sed 's|^\./||' | sort)
-rm -rf "$fx"
-[ "$covered" -ge 27 ] || { echo "FAIL: only $covered fixture files are at paths lib/legacy-sums.txt covers"; exit 1; }
-echo "OK: lib/legacy-sums.txt knows the $covered files of the published kit that this one refreshes or retires"
+for tgz in "$root"/tests/fixtures/*.tar.gz; do
+  fx="$(mktemp -d)"; tar -xzf "$tgz" -C "$fx"
+  while IFS= read -r f; do
+    grep -q " $f\$" "$root/lib/legacy-sums.txt" || continue        # a path the list does not cover
+    covered=$((covered + 1))
+    line="sum $(cksum < "$fx/$f" | tr ' ' :) $f"
+    grep -qxF "$line" "$root/lib/legacy-sums.txt" || { echo "FAIL: lib/legacy-sums.txt does not list: $line (${tgz##*/})"; rm -rf "$fx"; exit 1; }
+  done < <(cd "$fx" && find . -type f | sed 's|^\./||' | sort)
+  rm -rf "$fx"
+done
+[ "$covered" -ge 31 ] || { echo "FAIL: only $covered fixture files are at paths lib/legacy-sums.txt covers"; exit 1; }
+echo "OK: lib/legacy-sums.txt knows the $covered files of published kits that this one refreshes or retires"
 
 # The flow this kit used to install must not come back into what it writes or says:
 # OpenSpec's own skills writing the design and the plan, an approval file, ponytail as an

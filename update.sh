@@ -187,15 +187,27 @@ if [ -f "$TARGET_DIR/.ai-dev-kit-mcp" ]; then
   fi
 fi
 
+# _retire <rel> : remove a project file this kit no longer ships - while it is exactly
+# what a kit wrote (kit_wrote in lib/idempotent.sh). One you edited, or a file of your
+# own that happens to have a retired name, is not the kit's to delete.
+RECORDED_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
+_retire() {
+  local rel="$1"
+  [ -f "$TARGET_DIR/$rel" ] || return 0
+  LEGACY_FOUND=1
+  if ! kit_wrote "$TARGET_DIR/$rel" "$rel" "$RECORDED_SUMS"; then
+    log_dim "kept $rel - the kit no longer ships a file of that name, and this one is not as a kit wrote it (yours; delete it if you do not use it)"
+  elif is_dry; then
+    log_info "[dry] remove legacy $rel"
+  else
+    rm -f "$TARGET_DIR/$rel"; log_success "removed legacy $rel"
+  fi
+}
+
 # 4b. Delivery-process command files this kit no longer ships.
 for c in $ADK_LEGACY_COMMANDS; do
-  for rel in ".claude/commands/$c.md" ".github/prompts/$c.prompt.md"; do
-    if [ -f "$TARGET_DIR/$rel" ]; then
-      LEGACY_FOUND=1
-      if is_dry; then log_info "[dry] remove legacy command $rel"
-      else rm -f "$TARGET_DIR/$rel"; log_success "removed legacy command $rel"; fi
-    fi
-  done
+  _retire ".claude/commands/$c.md"
+  _retire ".github/prompts/$c.prompt.md"
   abs="${CODEX_HOME:-$HOME/.codex}/prompts/$c.md"
   if [ -f "$abs" ] && grep -qxF '<!-- ai-dev-kit:command -->' "$abs" 2>/dev/null; then
     LEGACY_FOUND=1
@@ -207,11 +219,7 @@ done
 # 4c. Legacy critic subagents + process docs the kit used to scaffold.
 for rel in .claude/agents/critic-edge-cases.md .claude/agents/critic-rollback.md \
            .claude/agents/critic-minimalism.md docs/delivery-process.md; do
-  if [ -f "$TARGET_DIR/$rel" ]; then
-    LEGACY_FOUND=1
-    if is_dry; then log_info "[dry] remove legacy $rel"
-    else rm -f "$TARGET_DIR/$rel"; log_success "removed legacy $rel"; fi
-  fi
+  _retire "$rel"
 done
 
 # 4d. /openspec-* skills an earlier setup installed for every project on this machine.
