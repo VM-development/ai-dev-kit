@@ -46,33 +46,49 @@ install is reported and skipped; setup always finishes. The step-by-step version
 — runs the same scaffolding step for the agents the manifest shows.
 
 ## Ownership: what the kit may rewrite
-The manifest (`.ai-dev-kit-manifest`) lists the paths the kit created.
-`.ai-dev-kit-config` keeps a checksum of each as the kit last wrote it. Both are
-gitignored. `should_write` in `lib/scaffold.sh` is the one gate:
+One question decides it, for setup, update and uninstall alike — `kit_wrote` in
+`lib/idempotent.sh`: **is this file exactly what a kit run wrote?**
 
-| The file | On a run | On uninstall |
-|---|---|---|
-| does not exist | written, recorded | — |
-| is in the manifest and still matches its checksum | refreshed | removed |
-| is in the manifest, changed since | yours: kept (replace with `--on-conflict`) | kept |
-| is not in the manifest | yours: `--yes` keeps it; interactive asks; `--on-conflict=backup\|overwrite` replaces it | untouched, or restored from `*.adk-bak` |
+| Answer | When | On a run | On uninstall |
+|---|---|---|---|
+| yes | The file matches the checksum recorded for it (`sum` lines in `.ai-dev-kit-config`), or — with none recorded — one of the checksums in `lib/legacy-sums.txt` | refreshed | removed, or replaced by its `*.adk-bak` |
+| no | A checksum is known for that path and the file does not match: you changed it, or it was never the kit's | yours: kept | kept |
+| unknown | Nothing is known for that path: an older kit rendered it with the project's own values (`AGENTS.md`, `config.toml`) | yours: kept | kept, with a note |
 
-A project set up before checksums existed has none. For the paths this version replaces
-or retires (the two guides, the CI check, the process hooks) `lib/legacy-sums.txt` lists
-the checksum of every version ever published, so an untouched file is recognised and an
-edited one is kept. For other paths such a file counts as untouched, as it always did.
+`lib/legacy-sums.txt` lists every file that every published commit up to `895176b`
+wrote — 128 checksums for 55 paths — so a project from an older kit, which has no
+recorded checksums, is upgraded correctly: its untouched files are recognised (with or
+without that kit's manifest, in any clone) and its edited ones are kept. The list is
+closed; later versions record checksums per project.
+
+The manifest (`.ai-dev-kit-manifest`) lists the paths the kit created. It is what
+uninstall walks and what `--gitignore` mode ignores; a file you changed keeps its line
+and its place. "Yours" on a run means the conflict policy applies: `--yes` keeps the
+file, an interactive run asks about a file the kit never wrote, and
+`--on-conflict=backup` or `overwrite` replaces it. A backup is made once and never
+overwritten: with one in place the file is kept. Both files are gitignored.
+
+`update.sh` runs the same scaffolding step with one difference: a path the manifest lists
+that is gone was removed by you, and stays removed. `setup.sh` recreates it.
 
 Four kinds of file never go through that gate:
 
 - **Merge targets** — `CLAUDE.md` (the `@AGENTS.md` line and two managed blocks),
-  `.gitignore` (one block), `.claude/settings.json` (one key, via
-  `lib/settings_merge.py`). The kit adds its part and leaves yours; uninstall takes its
-  part out again. A `CLAUDE.md` with its own heading about lanes gets no workflow block.
+  `.gitignore` (one block), `.claude/settings.json` (one key, and a model only with
+  `--claude-model`, via `lib/settings_merge.py`). The kit adds its part and leaves yours;
+  uninstall takes its part out again. The workflow block is added unless `CLAUDE.md`
+  already has a heading of its own about lanes; once added it is refreshed in place.
 - **Written once** — `AGENTS.md`, `docs/roadmap.md`, `docs/decisions/DECISIONS.md`,
   `copilot-setup-steps.yml`: created when absent, never rewritten.
 - **`openspec/`** — yours. The kit writes `config.yaml` only into a folder `openspec init`
   has just created, and records nothing under `openspec/` in the manifest.
-- **`.codex/config.toml`** — only its two model lines are refreshed.
+- **`.codex/config.toml`** — only its two model lines are refreshed, and only by
+  `setup.sh`.
+
+Two values in the CI check are the project's and stick across runs: the OpenSpec version
+(a run without `--openspec-version` follows the one the check names) and the push branch
+(the one the check names, else `origin/HEAD`, else `main`/`master`, else the only branch
+there is; never the branch that happens to be checked out).
 
 ## Layout
 ```
@@ -87,7 +103,7 @@ lib/*.sh                       helpers + per-agent configure modules + scaffoldi
   scaffold.sh                  everything written into the project; ownership rules
   settings_merge.py            add/remove the kit's keys in .claude/settings.json
   hooks_merge.py               merge the Claude guardrail hooks into settings.json (opt-in)
-  legacy-sums.txt              checksums of files older kit versions wrote
+  legacy-sums.txt              checksums of every file a published kit version wrote
   mcp_upsert.py                legacy-only: removes old kit MCP entries on update/uninstall
 templates/                     files rendered into the target project
   AGENTS.md.tmpl               the source of truth: Standards, the lanes in short, placeholders
@@ -100,7 +116,7 @@ templates/                     files rendered into the target project
   openspec/config.yaml         the workflow's rules for OpenSpec
 tests/                         lifecycle.sh (setup/update/uninstall, external CLIs stubbed),
                                hooks.sh (the guardrail hooks), drift.sh (template guards),
-                               fixtures/ (files as an older kit wrote them)
+                               fixtures/ (a project as an older kit left it)
 docs/                          setup-from-zero guide, this design, the SoT matrix, the
                                tool catalog, the manual test plan
 examples/filled/               a filled-in AGENTS.md (kept in the template's shape by drift.sh)
@@ -151,8 +167,10 @@ terminal). When a tool changes its CLI, the fix belongs in the one file named ab
 - The full workflow names Claude Code plugins. Codex and Copilot get the same lanes in
   plain steps and no plugin-backed reviews (`/security-audit` stands in for
   `/security-review`).
-- One OpenSpec version per kit: a project whose CI check pins another version needs
-  `--openspec-version=` on every run, or a bump of its pin.
+- The default branch is guessed when git does not know it (no `origin/HEAD`, no `main` or
+  `master`, several branches): the CI check then names `main`, and you correct the file.
+- The lists in `lib/legacy-sums.txt` cover what published commits wrote. A project set up
+  from an unpublished kit commit is treated as edited throughout: nothing is replaced.
 - Codex project config loads only after you "trust" the project.
 - Copilot model availability is plan/admin-gated.
 - (With `--with-graphify`) the rich graphify build is agent-orchestrated (`/graphify .`); the headless

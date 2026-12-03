@@ -138,10 +138,11 @@ the lint/test installs, then commit it to the **default branch**.
 - **A teammate** who clones a project that has these files committed runs the same
   bootstrap command with no extra flag. It installs the per-machine tools and changes no
   tracked file. The scaffolded `docs/guides/develop-a-feature.md` carries the exact command.
-- **A project set up by an older kit version** gets the new guides, CI check and
-  workflow on the next run or on `update.sh`, loses the retired process hooks, and keeps
-  whatever was edited. Its `AGENTS.md` is not rewritten: `/fill-agents` adds the three new
-  sections.
+- **A project set up by an older kit version** gets the new guides, commands, CI check
+  and workflow on the next run or on `update.sh`, loses the retired process hooks, and
+  keeps whatever was edited. The kit knows what every published version wrote, so this
+  works in any clone, with or without that version's manifest. Its `AGENTS.md` is not
+  rewritten: `/fill-agents` adds the three new sections.
 
 **Share vs. local — `.gitignore`.** Your agent config (`AGENTS.md`, `CLAUDE.md`, `.claude/`,
 `.codex/`, `.github/`, `openspec/`, `docs/`) is committed by default, so the whole team
@@ -177,10 +178,11 @@ is accepted and ignored, and a project that has those hooks loses them on its ne
 - **One OpenSpec version.** The kit installs the version it pins (2.1.0, in
   `lib/install_openspec.sh`) and writes the same number into the CI check, so a spec
   cannot pass on your machine and fail in CI. `--openspec-version=X` (or
-  `ADK_OPENSPEC_VERSION`) changes both. It arrives as OpenSpec's standalone binary in
-  `~/.local/bin`, which needs no Node; the npm package is the fallback and needs Node
-  22.20 or newer. If another `openspec` comes first on your PATH, setup says so and
-  removes nothing.
+  `ADK_OPENSPEC_VERSION`) changes both, and the project then keeps that version: later
+  runs, `update.sh` and teammates follow the number in the CI check. It arrives as
+  OpenSpec's standalone binary in `~/.local/bin`, which needs no Node; the npm package
+  is the fallback and needs Node 22.20 or newer. If a copy from another installer comes
+  first on your PATH, setup and `update.sh` say so and leave it alone.
 - **No model is pinned** unless you pass `--claude-model=NAME`.
 - **ponytail in subagents.** `PONYTAIL_DEFAULT_MODE=off` is read when a session starts.
   ponytail before 4.10.3 kept the resulting mode in one file for the whole machine, so a
@@ -193,8 +195,8 @@ is accepted and ignored, and a project that has those hooks loses them on its ne
 ## Reference
 - **Slash commands** (where enabled): `/fill-agents` (fill `AGENTS.md` from the repo), `/pr-review`, `/deep-test`, `/security-audit` (no API key), `/progress-report`, `/repeatable-task`, `/report-html`, `/update-tools`, `/review-fresh`, `/verify-feature` (optional deeper pass). Codex uses `/prompts:<name>`.
 - **HTML reports/plans:** ask any report/plan command for HTML — or run `/report-html <topic|file>` — for a styled, self-contained `.html` (Catppuccin Mocha) under `docs/reports/`. The house style lives in `AGENTS.md` → Output formats.
-- **Options & conflict handling:** `./setup.sh --help`. A file of your own that collides with a kit file is asked about (`--on-conflict=prompt|backup|skip|overwrite`); `--yes` keeps it. `backup` copies yours to `*.adk-bak` first.
-- **Update:** `~/.ai-dev-kit/update.sh .` (or `/update-tools`) — moves the OpenSpec CLI to the pinned version, updates the Superpowers and ponytail plugins in Claude Code, upgrades graphify and rebuilds the graph where enabled, cleans up what an older kit version left, and refreshes the kit's own files in the project (yours are kept). Add `--dry-run` to preview.
-- **Uninstall:** `~/.ai-dev-kit/uninstall.sh .` (add `--dry-run` to preview) — restores backups, removes the files the kit created and you did not change, strips its blocks from `CLAUDE.md` and `.gitignore` and its keys from `.claude/settings.json`. A file you edited after the kit wrote it (a filled-in `AGENTS.md`, a roadmap with rows) stays, and so does everything under `openspec/`. `graphify-out/` stays unless you pass `--with-graphify`. It also removes the kit's Codex prompts from `~/.codex/prompts/`, which other projects share.
-- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 300 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
+- **Options & conflict handling:** `./setup.sh --help`. A file of your own that collides with a kit file is asked about (`--on-conflict=prompt|backup|skip|overwrite`); `--yes` keeps it. `backup` copies yours to `*.adk-bak` first, once: with a backup already in place the file is kept.
+- **Update:** `~/.ai-dev-kit/update.sh .` (or `/update-tools`) — moves the OpenSpec CLI to the project's pinned version, updates the Superpowers and ponytail plugins in Claude Code, upgrades graphify and rebuilds the graph where enabled, cleans up what an older kit version left, and refreshes the kit's own files in the project. Yours are kept, and a kit file you removed stays removed. Add `--dry-run` to preview.
+- **Uninstall:** `~/.ai-dev-kit/uninstall.sh .` (add `--dry-run` to preview) — removes the files the kit created and you did not change, puts back what it backed up, strips its blocks from `CLAUDE.md` and `.gitignore` and its keys from `.claude/settings.json`. A file you edited after the kit wrote it (a filled-in `AGENTS.md`, a roadmap with rows) stays, and so does everything under `openspec/`. `graphify-out/` stays unless you pass `--with-graphify`. It also removes the kit's Codex prompts from `~/.codex/prompts/`, which other projects share.
+- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 360 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
 - **Docs:** [set up from zero, new project or existing, and the process lane by lane](docs/setup-from-zero.md) · [how each agent reads its config](docs/single-source-of-truth.md) · [design](docs/DESIGN.md) · [tool catalog](docs/related-tools.md) · [test plan](docs/test-plan.html).

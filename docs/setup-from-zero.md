@@ -100,7 +100,7 @@ Defaults are safe:
 | Add the generated files to `.gitignore`? | no | Keeps the files the kit generates out of git. It stays that way on later runs; `--no-gitignore` turns it off |
 | Set up optional extras? | no | Offers graphify and the Claude guardrail hooks (skipped when you passed a `--with-*` flag) |
 | Install uv? / Build the code graph now? | yes | graphify only |
-| `<file>` already exists ... Replace it? | no | Only when a file you already had collides with one the kit writes. "Yes" backs yours up to `<file>.adk-bak` first. With `--yes` your file is kept |
+| `<file>` already exists ... Replace it? | no | Only when a file you already had collides with one the kit writes. "Yes" backs yours up to `<file>.adk-bak` first. With `--yes` your file is kept. The same holds for a Codex prompt of your own in `~/.codex/prompts/` |
 
 Superpowers, ponytail and OpenSpec are installed without a question. Their opt-outs are
 `--no-superpowers` (setup then says that the medium and large lanes cannot run),
@@ -119,10 +119,17 @@ What it then does, in order:
 | 7 | Scaffold | Renders templates | Everything in the second table of "What you end up with", and a managed block in `.gitignore` |
 
 Two things in step 5 are deliberate. The version is **pinned**: the same number goes into
-the CI check, so a spec cannot pass on your machine and fail in CI
-(`--openspec-version=X` changes both). And `--tools none` installs **no `/openspec-*`
-skill**: in this workflow Superpowers writes the design and the plan, and OpenSpec is used
-through its CLI.
+the CI check, so a spec cannot pass on your machine and fail in CI.
+`--openspec-version=X` changes both, and from then on the project keeps that version:
+every later run, `update.sh` and every teammate follow the number in the CI check. And
+`--tools none` installs **no `/openspec-*` skill**: in this workflow Superpowers writes
+the design and the plan, and OpenSpec is used through its CLI.
+
+The CI check runs on pull requests and on pushes to the repository's default branch.
+Setup takes that branch from `origin/HEAD`, else `main` or `master`, else the only
+branch there is — never from the branch you happen to be on. If your default branch has
+another name and git does not know it yet, correct the `branches:` line once; it is not
+changed again.
 
 ### Step 3 — Finish inside the agents
 
@@ -207,7 +214,7 @@ it.
 | You already have | What happens |
 |---|---|
 | `AGENTS.md` | Never touched. Setup warns if it lacks the "Contracts", "Risk areas" and "Hardware safety" sections; `/fill-agents` adds them |
-| `CLAUDE.md` | Your text stays. `@AGENTS.md` becomes line 1 and the kit's two blocks are added below your text. If the file already has a heading about lanes, the workflow block is not added |
+| `CLAUDE.md` | Your text stays. `@AGENTS.md` becomes line 1 and the kit's two blocks are added below your text. If the file already has a heading about lanes, the workflow block is not added. To replace the kit's workflow with your own later, delete its block |
 | `.claude/settings.json` | One key is added (`env.PONYTAIL_DEFAULT_MODE`), nothing else changes. A value you set yourself is left alone |
 | A PR template, under any name GitHub reads | Kept; the kit writes none |
 | `docs/roadmap.md`, `docs/decisions/DECISIONS.md`, guides, a CI workflow of the same name, slash commands | Kept with `--yes`, asked about without it |
@@ -308,16 +315,18 @@ Then commit and open the pull request for the setup itself.
 ### Coming from an older ai-dev-kit
 
 A project that an earlier kit version set up is upgraded by the same command, or by
-`~/.ai-dev-kit/update.sh .`:
+`~/.ai-dev-kit/update.sh .`. The kit knows what every published version wrote, file by
+file, so it can tell an untouched file from one you edited — in any clone, whether or not
+it still has that version's manifest:
 
 | Was | Becomes |
 |---|---|
-| The two guides and the CI check, as the kit wrote them | The new versions. If you edited one, yours is kept and you are told |
+| The guides, the slash commands, the Copilot prompts and the CI check, as the kit wrote them | The new versions. One you edited is kept, and you are told |
 | The process hooks (an approval-file gate, a red-build stop hook) | Removed, and unwired from `.claude/settings.json`. The guardrail hooks stay |
 | `CLAUDE.md`: the import and the notes block | The workflow block is added between them |
 | `.claude/settings.json` | Gains `env.PONYTAIL_DEFAULT_MODE: "off"`; a pinned model stays |
 | `/openspec-*` skills | No longer used. Copies in the project are left where they are; copies OpenSpec installed for the whole machine (`~/.agents/skills/openspec-*`, linked from `~/.claude/skills/`) are named by `update.sh` and are yours to delete |
-| `AGENTS.md` | Not rewritten: it is yours. Run `/fill-agents`; it replaces the old "Development workflow" section and adds "Contracts", "Risk areas" and "Hardware safety" |
+| `AGENTS.md` | Not rewritten: it is yours. Run `/fill-agents`; it replaces the old "Development workflow" section and adds "Contracts", "Risk areas" and "Hardware safety". Until then its old routing text contradicts the new `CLAUDE.md`, and setup warns about it |
 | `openspec/config.yaml` | Not rewritten. Add the `context:` block from [`templates/openspec/config.yaml`](../templates/openspec/config.yaml) by hand |
 
 ---
@@ -585,11 +594,12 @@ and creates it the first time. When the graph exists:
 ~/.ai-dev-kit/update.sh .
 ```
 
-Moves the OpenSpec CLI to the version the kit pins, updates the Superpowers and ponytail
-plugins in Claude Code, upgrades graphify and rebuilds the graph where enabled, removes
-what an older kit version left behind, and refreshes the kit's own files in the project.
-A file you wrote, or one of the kit's that you edited, is kept. `--dry-run` previews. From
-an agent: `/update-tools`.
+Moves the OpenSpec CLI to the version the project's CI check names, updates the
+Superpowers and ponytail plugins in Claude Code, upgrades graphify and rebuilds the graph
+where enabled, removes what an older kit version left behind, and refreshes the kit's own
+files in the project. A file you wrote, or one of the kit's that you edited, is kept, and
+one you removed is not brought back (running the bootstrap again does that). `--dry-run`
+previews. From an agent: `/update-tools`.
 
 ```bash
 ~/.ai-dev-kit/uninstall.sh .
@@ -604,7 +614,9 @@ beyond the project:
 |---|---|
 | `openspec/` — your specs | Never touched |
 | A file the kit created and you then edited: a filled-in `AGENTS.md`, a roadmap with rows, a guide you changed | Kept |
-| `.claude/settings.json` | The kit's key is removed; your keys stay. The file goes only if nothing of yours is in it |
+| A file the kit cannot tell about: the `AGENTS.md` or `config.toml` of a project an older kit set up | Kept, with a note |
+| A file the kit replaced with `--on-conflict=backup` | Your backup comes back. If you edited the kit's copy since, both stay |
+| `.claude/settings.json` | The kit's key, and a model it pinned, are removed; your keys stay, a model you set yourself included. The file goes only if nothing of yours is in it |
 | `graphify-out/` | Left. `--with-graphify` deletes it, unless it is tracked in git |
 | The kit's Codex prompts in `~/.codex/prompts/` | Removed. They are user-global, so other projects using them lose them too; re-run setup there |
 | Superpowers, graphify | Left, unless you pass `--with-superpowers` / `--with-graphify` |
@@ -638,7 +650,8 @@ beyond the project:
 | The medium or large lane does nothing special | Superpowers is not installed | `claude plugin list`; install it as in the table above |
 | `openspec: command not found` | The standalone installer put it in `~/.local/bin`, which is not on your PATH | Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile |
 | Setup says another `openspec` comes first on your PATH | An older copy from Homebrew or npm | Put `~/.local/bin` first, or remove the other copy, so local checks match CI |
-| CI fails on `openspec validate`, locally it passes | Different OpenSpec versions | `openspec --version` against the version in `.github/workflows/openspec-validate.yml`; re-run the bootstrap |
+| CI fails on `openspec validate`, locally it passes | Different OpenSpec versions | `openspec --version` against the version in `.github/workflows/openspec-validate.yml`; re-run the bootstrap, which installs the one the file names |
+| The CI check never runs on pushes | Its `branches:` line names a branch that is not your default | Correct that line; setup does not change it again |
 | "Purpose section is too brief" after an archive | The delta that created the capability had no `## Purpose` | Write one of 50+ characters in `openspec/specs/<capability>/spec.md` |
 | `git status` shows a changed `CLAUDE.md` or `.gitignore` after a bootstrap | A newer kit version changed the text of its managed block | Review the diff and commit the new block, so the next person's run changes nothing |
 | `git status` shows changed guides or commands after your own re-run | The kit's template changed and you had not edited the file | Review and commit; or restore your version — once a file differs from what the kit wrote, it is not touched again |
