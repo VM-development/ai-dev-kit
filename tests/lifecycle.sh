@@ -139,6 +139,25 @@ check "settings.json: your keys kept, model refreshed" "grep -q 'Bash(ls' '$T/.c
 check "config.toml: your block kept, model refreshed"  "grep -q 'mcp_servers.mine' '$T/.codex/config.toml' && grep -qx 'model = \"g2\"' '$T/.codex/config.toml'"
 check "copilot-setup-steps.yml: your steps kept"       "grep -q 'make toolchain' '$T/.github/workflows/copilot-setup-steps.yml'"
 
+echo "=== C2) a file of ours that you changed is yours from then on ==="
+TE="$(newdir)"; scaffold "$TE"
+echo 'our team rule' >> "$TE/docs/guides/test-a-feature.md"
+echo 'our team rule' >> "$TE/.claude/commands/review-fresh.md"
+echo 'our project overview' >> "$TE/AGENTS.md"
+WANT_GRAPHIFY=1 scaffold "$TE"              # a run that renders every command differently
+check "an edited guide is kept"             "grep -q 'our team rule' '$TE/docs/guides/test-a-feature.md'"
+check "an edited command is kept as it was" "grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md' && ! grep -qi graphify '$TE/.claude/commands/review-fresh.md'"
+check "untouched files are still refreshed" "grep -qi graphify '$TE/.claude/commands/fill-agents.md'"
+check "an edited file stays the kit's to remove or ignore" "grep -qx 'docs/guides/test-a-feature.md' '$TE/.ai-dev-kit-manifest'"
+scaffold "$TE"
+check "... and is still kept on the run after" "grep -q 'our team rule' '$TE/docs/guides/test-a-feature.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md'"
+ON_CONFLICT=backup scaffold "$TE"
+check "--on-conflict=backup takes the kit's version back, with a backup" "! grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md.adk-bak'"
+rm -f "$TE/.claude/commands/review-fresh.md.adk-bak"; echo 'our team rule' >> "$TE/.claude/commands/review-fresh.md"
+uninstall "$TE" --yes
+check "uninstall keeps the files you edited" "grep -q 'our team rule' '$TE/docs/guides/test-a-feature.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md' && grep -q 'our project overview' '$TE/AGENTS.md'"
+check "... and removes the ones you left alone" "[ ! -e '$TE/.claude/commands/fill-agents.md' ] && [ ! -e '$TE/docs/guides/develop-a-feature.md' ]"
+
 echo "=== D) graphify stays on where it was on, with or without the flag ==="
 T3="$(newdir)"
 mkdir -p "$T3/graphify-out"; echo '{}' > "$T3/graphify-out/graph.json"
@@ -151,7 +170,7 @@ scaffold "$T2"                              # enabled earlier, no graph yet, no 
 check "enabled earlier: a flagless re-run changes nothing" "[ \"\$before\" = \"\$(snapshot '$T2')\" ]"
 T2c="$(newdir)"; cp -R "$T2/." "$T2c/"; rm -f "$T2c"/.ai-dev-kit-*    # a teammate's fresh clone
 before="$(committed "$T2c")"
-ON_CONFLICT=skip scaffold "$T2c"
+scaffold "$T2c"
 check "teammate clone: graphify detected"   "grep -qx 'GRAPHIFY=1' '$T2c/.ai-dev-kit-config'"
 check "teammate clone: committed files untouched" "[ \"\$before\" = \"\$(committed '$T2c')\" ]"
 NO_GRAPHIFY=1 scaffold "$T2c"
@@ -260,29 +279,40 @@ T8c="$(newdir)"
 ( PATH="$OLDCLI:$PATH" ADK_PONYTAIL_REPO="$BAD" EN_CODEX="" EN_COPILOT="" kit "$T8c" install_ponytail )
 check "a version that is not a plain name is rejected" "[ ! -e '$T8c/.home/plugins/installed_plugins.json' ] && [ -z \"\$(find '$T8c' -name escaped)\" ]"
 
-echo "=== J) conflicts: your files are backed up or kept, never lost ==="
-T9="$(newdir)"; mkdir -p "$T9/.claude"
+echo "=== J) files you already have: --yes keeps them and never claims them ==="
+T9="$(newdir)"; mkdir -p "$T9/.claude/commands" "$T9/docs/guides"
 printf '{"mine":true}\n' > "$T9/.claude/settings.json"
 printf 'my agents file\n' > "$T9/AGENTS.md"
 printf 'my claude notes\n' > "$T9/CLAUDE.md"
+printf 'my guide\n' > "$T9/docs/guides/develop-a-feature.md"
+printf 'my command\n' > "$T9/.claude/commands/pr-review.md"
 printf 'node_modules/\n' > "$T9/.gitignore"; chmod 664 "$T9/.gitignore" "$T9/CLAUDE.md"
 scaffold "$T9"
 check "your files keep their permissions"   "[ \"\$(ls -l '$T9/.gitignore' | cut -c1-10)\" = '-rw-rw-r--' ] && [ \"\$(ls -l '$T9/CLAUDE.md' | cut -c1-10)\" = '-rw-rw-r--' ]"
-check "generated files are not owner-only"  "[ \"\$(ls -l '$T9/.claude/commands/pr-review.md' | cut -c5-10)\" = \"\$(ls -l '$T9/.claude/settings.json' | cut -c5-10)\" ]"
+check "generated files are not owner-only"  "[ \"\$(ls -l '$T9/.claude/commands/deep-test.md' | cut -c5-10)\" = \"\$(ls -l '$T9/AGENTS.md' | cut -c5-10)\" ]"
 check "existing AGENTS.md never overwritten" "[ \"\$(cat '$T9/AGENTS.md')\" = 'my agents file' ]"
-check "settings.json replaced with a backup" "grep -q '\"mine\"' '$T9/.claude/settings.json.adk-bak' && grep -q '\"model\"' '$T9/.claude/settings.json'"
+check "--yes keeps a guide you already have" "[ \"\$(cat '$T9/docs/guides/develop-a-feature.md')\" = 'my guide' ]"
+check "--yes keeps a command you already have" "[ \"\$(cat '$T9/.claude/commands/pr-review.md')\" = 'my command' ]"
+check "--yes keeps your settings.json"      "[ \"\$(cat '$T9/.claude/settings.json')\" = '{\"mine\":true}' ]"
+check "nothing is backed up when nothing is replaced" "[ -z \"\$(find '$T9' -name '*.adk-bak' ! -name 'CLAUDE.md.adk-bak')\" ]"
+check "kept files are not claimed in the manifest" "! grep -qxE 'AGENTS\\.md|docs/guides/develop-a-feature\\.md|\\.claude/commands/pr-review\\.md|\\.claude/settings\\.json' '$T9/.ai-dev-kit-manifest'"
+check "the files next to them are still written" "[ -f '$T9/docs/guides/test-a-feature.md' ] && [ -f '$T9/.claude/commands/deep-test.md' ]"
 check "CLAUDE.md merged, not replaced"      "[ \"\$(head -n1 '$T9/CLAUDE.md')\" = '@AGENTS.md' ] && grep -q 'my claude notes' '$T9/CLAUDE.md'"
+before="$(snapshot "$T9")"; scaffold "$T9"
+check "a second run changes nothing there"  "[ \"\$before\" = \"\$(snapshot '$T9')\" ]"
 uninstall "$T9" --yes
-check "uninstall restores your settings.json" "[ \"\$(cat '$T9/.claude/settings.json')\" = '{\"mine\":true}' ]"
+check "uninstall leaves the files it never owned" "[ \"\$(cat '$T9/docs/guides/develop-a-feature.md')\" = 'my guide' ] && [ \"\$(cat '$T9/.claude/commands/pr-review.md')\" = 'my command' ] && [ \"\$(cat '$T9/.claude/settings.json')\" = '{\"mine\":true}' ]"
 check "uninstall keeps your CLAUDE.md text" "[ \"\$(cat '$T9/CLAUDE.md')\" = 'my claude notes' ]"
 check "... and its permissions, and your .gitignore" "[ \"\$(ls -l '$T9/CLAUDE.md' | cut -c1-10)\" = '-rw-rw-r--' ] && [ \"\$(cat '$T9/.gitignore')\" = 'node_modules/' ]"
 check "uninstall keeps your AGENTS.md"      "[ \"\$(cat '$T9/AGENTS.md')\" = 'my agents file' ]"
 T9b="$(newdir)"; printf 'my agents file\n' > "$T9b/AGENTS.md"; ln -s AGENTS.md "$T9b/CLAUDE.md"
 scaffold "$T9b"
 check "a symlinked CLAUDE.md is left alone" "[ -L '$T9b/CLAUDE.md' ] && [ \"\$(cat '$T9b/AGENTS.md')\" = 'my agents file' ]"
-T10="$(newdir)"; mkdir -p "$T10/.claude"; printf '{"mine":true}\n' > "$T10/.claude/settings.json"
-ON_CONFLICT=skip scaffold "$T10"
-check "--on-conflict=skip keeps your file"  "[ \"\$(cat '$T10/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$T10/.claude/settings.json.adk-bak' ]"
+T10="$(newdir)"; mkdir -p "$T10/docs/guides"; printf 'my guide\n' > "$T10/docs/guides/develop-a-feature.md"
+ON_CONFLICT=backup scaffold "$T10"
+check "--on-conflict=backup replaces a file and keeps a backup" "[ \"\$(cat '$T10/docs/guides/develop-a-feature.md.adk-bak')\" = 'my guide' ] && [ \"\$(cat '$T10/docs/guides/develop-a-feature.md')\" != 'my guide' ] && grep -qx 'docs/guides/develop-a-feature.md' '$T10/.ai-dev-kit-manifest'"
+uninstall "$T10" --yes
+check "uninstall restores what was backed up" "[ \"\$(cat '$T10/docs/guides/develop-a-feature.md')\" = 'my guide' ] && [ ! -e '$T10/docs/guides/develop-a-feature.md.adk-bak' ]"
 
 echo "=== K) uninstall removes only what the kit put there ==="
 T11="$(newdir)"; : > "$CALLS"
@@ -351,11 +381,11 @@ for f in AGENTS.md CLAUDE.md .claude/settings.json .codex/config.toml .github/co
   check "created $f"                        "[ -e '$T14/$f' ]"
 done
 check "config records both choices"         "grep -qx 'GRAPHIFY=1' '$T14/.ai-dev-kit-config' && grep -qx 'OPENSPEC=1' '$T14/.ai-dev-kit-config'"
-# A teammate's clone: committed files only, and they forget every flag but the conflict policy.
+# A teammate's clone: committed files only, and they forget every optional flag.
 T14c="$(newdir)"; cp -R "$T14/." "$T14c/"; rm -rf "$T14c"/.ai-dev-kit-* "$T14c/.home" "$T14c/.codex-home"
 find "$T14c" -name '*.adk-bak' -delete
 before="$(committed "$T14c")"; : > "$CALLS"
-if setup "$T14c" --agents=claude,codex,copilot --on-conflict=skip; then ok "teammate setup exits 0"; else fail "teammate setup exits 0"; fi
+if setup "$T14c" --agents=claude,codex,copilot; then ok "teammate setup exits 0"; else fail "teammate setup exits 0"; fi
 check "teammate: committed files untouched" "[ \"\$before\" = \"\$(committed '$T14c')\" ]"
 check "teammate: graphify found without the flag" "called 'graphify update .'"
 check "teammate: plugins installed for them" "called 'claude plugin install ponytail@ponytail'"

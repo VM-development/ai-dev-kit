@@ -3,7 +3,8 @@
 # ai-dev-kit uninstaller — reverse what setup.sh added to a project.
 #
 #   - Restores any file the kit backed up to *.adk-bak (returns your original).
-#   - Removes files the kit created (precisely, from .ai-dev-kit-manifest).
+#   - Removes files the kit created (precisely, from .ai-dev-kit-manifest), except the
+#     ones you changed afterwards (a filled-in AGENTS.md, an edited guide): those stay.
 #   - Strips legacy kit MCP entries (keeping your own) and guardrail-hook entries.
 #   - Removes the kit's managed .gitignore block (leaves your other entries).
 #   - Removes only the kit-created global Codex prompts (marker-checked). They are
@@ -67,7 +68,16 @@ for f in log detect prompt idempotent commands; do
 done
 export ASSUME_YES QUIET DRY_RUN
 
-# restore-or-remove a project-relative file: prefer restoring a backup; else remove.
+# _edited <rel> : setup recorded what it wrote there, and the file no longer matches.
+# (No record - a project set up by an older kit - means it is removed, as that kit did.)
+_edited() {
+  local want
+  want="$(awk -v p="$1" '$1 == "sum" && $3 == p { print $2; exit }' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
+  [ -n "$want" ] && [ -f "$TARGET_DIR/$1" ] && [ "$want" != "$(file_sum "$TARGET_DIR/$1")" ]
+}
+
+# restore-or-remove a project-relative file: prefer restoring a backup; else remove it,
+# unless you changed it after the kit wrote it - then it is yours and stays.
 remove_managed() {
   local rel="$1" abs bak
   case "$rel" in ""|/*|*..*) log_warn "skipping unsafe manifest path: '$rel'"; return 0 ;; esac
@@ -76,6 +86,8 @@ remove_managed() {
   if [ -e "$bak" ]; then
     if is_dry; then log_info "[dry] restore $rel (from .adk-bak)"; return 0; fi
     mv -f "$bak" "$abs"; log_success "restored $rel"
+  elif _edited "$rel"; then
+    log_info "kept $rel (you changed it after ai-dev-kit wrote it)"
   elif [ -e "$abs" ]; then
     if is_dry; then log_info "[dry] remove $rel"; return 0; fi
     rm -f "$abs"; log_success "removed $rel"

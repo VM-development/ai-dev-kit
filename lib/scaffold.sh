@@ -10,16 +10,22 @@ _ADK_SCAFFOLD_SOURCED=1
 . "$ADK_ROOT/lib/toolinfo.sh"
 
 # ---- manifest + conflict handling ----------------------------------------
-# The manifest (.ai-dev-kit-manifest) lists the project-relative paths the kit
-# actually wrote, so .gitignore + uninstall.sh act only on real kit files.
+# The manifest (.ai-dev-kit-manifest) lists the project-relative paths the kit created,
+# so .gitignore + uninstall.sh act only on real kit files. .ai-dev-kit-config keeps a
+# checksum of each as the kit last wrote it ("sum <cksum> <path>"): a file that still
+# matches is refreshed on the next run and removed by uninstall, one you changed is kept.
 # During scaffolding ADK_MANIFEST points at a temp file; it is moved into place only on
 # success (see scaffold_project), so a mid-run abort never leaves a partial manifest.
 _manifest() { printf '%s' "${ADK_MANIFEST:-$TARGET_DIR/.ai-dev-kit-manifest}"; }
 
-_PRIOR_MANIFEST=""
+_PRIOR_MANIFEST=""   # the manifest of the last run
+_PRIOR_SUMS=""       # its "sum <cksum> <path>" lines
+_WROTE=""            # paths written in this run, one per line
 _load_prior_manifest() {
   local m="$TARGET_DIR/.ai-dev-kit-manifest"
   if [ -f "$m" ]; then _PRIOR_MANIFEST="$(cat "$m")"; else _PRIOR_MANIFEST=""; fi
+  _PRIOR_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
+  _WROTE=""
 }
 
 # _kit_owns <project-relative-path> : true if a PRIOR run created this file.
@@ -28,29 +34,53 @@ _kit_owns() {
   printf '%s\n' "$_PRIOR_MANIFEST" | grep -qxF -- "$1"
 }
 
-record_manifest() {
+# _unedited <abs> <rel> : true while a file the kit created still has the content the kit
+# gave it. A file from a kit version that recorded no checksum counts as untouched, which
+# is how that version treated it. (Kit paths contain no spaces.)
+_unedited() {
+  case $'\n'"$_PRIOR_SUMS"$'\n' in
+    *$'\n'"sum $(file_sum "$1") $2"$'\n'*) return 0 ;;
+    *" $2"$'\n'*) return 1 ;;
+  esac
+  return 0
+}
+
+# keep_manifest <rel> : the kit created <rel> on an earlier run and did not rewrite it now.
+keep_manifest() {
   grep -qxF -- "$1" "$(_manifest)" 2>/dev/null || printf '%s\n' "$1" >> "$(_manifest)"
 }
 
+# record_manifest <rel> : the kit wrote <rel> in this run; its content is the kit's.
+record_manifest() {
+  keep_manifest "$1"
+  _WROTE="$_WROTE"$'\n'"$1"
+}
+
 # should_write <abs> <rel> : decide whether to (over)write a managed file.
-#   - no existing file            -> write
-#   - file the kit created before -> write (normal re-run update)
-#   - genuine pre-existing user file -> apply ON_CONFLICT (prompt|backup|skip|overwrite)
+#   - no existing file                      -> write
+#   - the kit created it, unchanged since   -> write (normal re-run update)
+#   - anything else is yours: a file you already had, or one of ours you changed
+#                                           -> apply ON_CONFLICT (prompt|backup|skip|overwrite)
+# --yes keeps your file (skip); replacing it takes an explicit --on-conflict.
 # Returns 0 to proceed (caller writes + records), 1 to skip.
 should_write() {
-  local abs="$1" rel="$2" policy="${ON_CONFLICT:-prompt}"
+  local abs="$1" rel="$2" policy="${ON_CONFLICT:-prompt}" whose="yours"
   [ -e "$abs" ] || return 0
-  _kit_owns "$rel" && return 0
-  [ "$policy" = prompt ] && [ -n "${ASSUME_YES:-}" ] && policy=backup
+  if _kit_owns "$rel"; then
+    _unedited "$abs" "$rel" && return 0
+    whose="changed since ai-dev-kit wrote it"
+    [ "$policy" = prompt ] && policy=skip       # not asked again on every run
+  fi
+  [ "$policy" = prompt ] && [ -n "${ASSUME_YES:-}" ] && policy=skip
   case "$policy" in
-    overwrite) log_warn "$rel exists (yours) - overwriting, no backup."; return 0 ;;
-    skip)      log_warn "$rel exists (yours) - keeping it, skipped."; return 1 ;;
-    backup)    backup_once "$abs"; log_warn "$rel exists (yours) - backed up to $rel.adk-bak, replacing."; return 0 ;;
+    overwrite) log_warn "$rel exists ($whose) - overwriting, no backup."; return 0 ;;
+    skip)      log_info "$rel exists ($whose) - kept."; return 1 ;;
+    backup)    backup_once "$abs"; log_warn "$rel exists ($whose) - backed up to $rel.adk-bak, replacing."; return 0 ;;
     prompt)
       if confirm "$rel already exists and wasn't created by ai-dev-kit. Replace it (your copy is backed up)?" n; then
         backup_once "$abs"; return 0
       fi
-      log_warn "$rel - kept yours."; return 1 ;;
+      log_info "$rel - kept yours."; return 1 ;;
     *) log_warn "Unknown --on-conflict='$policy' - keeping $rel."; return 1 ;;
   esac
 }
@@ -199,19 +229,29 @@ resolve_graphify() {
   return 0
 }
 
-# Record kit choices later scripts need, as KV lines (project-local, gitignored).
+# Record what later runs and scripts need (project-local, gitignored).
 #   GRAPHIFY=1  graphify is enabled here (update.sh upgrades it and rebuilds the graph).
 #   OPENSPEC=1  the kit's `openspec init` put the OpenSpec skills here, so uninstall
 #               removes them. Not set for a project that already had them - its own, or
 #               a teammate's clone of committed ones. Sticky: a later run where init
 #               didn't happen (offline, --no-openspec) must not forget it.
+#   sum <cksum> <path>  a file in the manifest, as the kit last wrote it. One written in
+#               this run gets a fresh checksum; one that was kept carries its old line,
+#               so a file you changed keeps counting as changed.
 config_step() {
-  local cfg="$TARGET_DIR/.ai-dev-kit-config"
+  local cfg="$TARGET_DIR/.ai-dev-kit-config" rel
   local owned="${ADK_OPENSPEC_OWNED:-}"
   if [ -z "$owned" ] && grep -qx 'OPENSPEC=1' "$cfg" 2>/dev/null; then owned=1; fi
   {
     echo "GRAPHIFY=${WANT_GRAPHIFY:+1}"
     echo "OPENSPEC=${owned:+1}"
+    while IFS= read -r rel; do
+      [ -f "$TARGET_DIR/$rel" ] || continue
+      case $'\n'"$_WROTE"$'\n' in
+        *$'\n'"$rel"$'\n'*) echo "sum $(file_sum "$TARGET_DIR/$rel") $rel" ;;
+        *) printf '%s\n' "$_PRIOR_SUMS" | awk -v p="$rel" '$3 == p { print; exit }' ;;
+      esac
+    done < "$(_manifest)"
   } > "$cfg"
   return 0
 }
@@ -346,6 +386,15 @@ _refresh_codex_model() {
   return 0
 }
 
+# _refresh_owned <rel> <function> : run an in-place refresh on a file the kit created.
+# If you had not changed the file, what the refresh leaves is still the kit's content.
+_refresh_owned() {
+  local rel="$1" pristine=""
+  if _unedited "$TARGET_DIR/$rel" "$rel"; then pristine=1; fi
+  "$2" "$TARGET_DIR/$rel"
+  if [ -n "$pristine" ]; then record_manifest "$rel"; else keep_manifest "$rel"; fi
+}
+
 # Ensure CLAUDE.md exists with `@AGENTS.md` as its first line, then a managed notes
 # block. Merge (non-destructive): a pre-existing user file is backed up once, then the
 # import is prepended and our notes block is upserted below it.
@@ -399,7 +448,7 @@ scaffold_project() {
     log_success "AGENTS.md created - fill in the {{...}} placeholders (incl. the Standards section)."
   else
     log_info "AGENTS.md already exists - left untouched (it is your source of truth)."
-    _kit_owns "AGENTS.md" && record_manifest "AGENTS.md"   # same manifest position on every run
+    _kit_owns "AGENTS.md" && keep_manifest "AGENTS.md"     # same manifest position on every run
   fi
 
   # 2. Claude Code. A settings.json from an earlier run is refreshed in place, not
@@ -407,8 +456,7 @@ scaffold_project() {
   if [ -n "${EN_CLAUDE:-}" ]; then
     local cs=".claude/settings.json"
     if [ -f "$TARGET_DIR/$cs" ] && _kit_owns "$cs"; then
-      _refresh_claude_model "$TARGET_DIR/$cs"
-      record_manifest "$cs"
+      _refresh_owned "$cs" _refresh_claude_model
     elif should_write "$TARGET_DIR/$cs" "$cs"; then
       render_template "$KIT/templates/claude/settings.json.tmpl" "$TARGET_DIR/$cs"
       record_manifest "$cs"
@@ -421,8 +469,7 @@ scaffold_project() {
   if [ -n "${EN_CODEX:-}" ]; then
     local cc=".codex/config.toml"
     if [ -f "$TARGET_DIR/$cc" ] && _kit_owns "$cc"; then
-      _refresh_codex_model "$TARGET_DIR/$cc"
-      record_manifest "$cc"
+      _refresh_owned "$cc" _refresh_codex_model
     elif should_write "$TARGET_DIR/$cc" "$cc"; then
       render_template "$KIT/templates/codex/config.toml.tmpl" "$TARGET_DIR/$cc"
       record_manifest "$cc"
@@ -440,7 +487,7 @@ scaffold_project() {
     # from an earlier run is never re-rendered.
     local css=".github/workflows/copilot-setup-steps.yml"
     if [ -f "$TARGET_DIR/$css" ] && _kit_owns "$css"; then
-      record_manifest "$css"
+      keep_manifest "$css"
     elif should_write "$TARGET_DIR/$css" "$css"; then
       render_template "$KIT/templates/copilot/copilot-setup-steps.yml.tmpl" "$TARGET_DIR/$css"
       record_manifest "$css"
@@ -462,7 +509,7 @@ scaffold_project() {
   #     that failed this time) - otherwise uninstall could no longer find them.
   local prior_rel
   while IFS= read -r prior_rel; do
-    if [ -n "$prior_rel" ] && [ -e "$TARGET_DIR/$prior_rel" ]; then record_manifest "$prior_rel"; fi
+    if [ -n "$prior_rel" ] && [ -e "$TARGET_DIR/$prior_rel" ]; then keep_manifest "$prior_rel"; fi
   done <<< "$_PRIOR_MANIFEST"
 
   # 7. .gitignore (managed block; honors --gitignore local mode) + kit config

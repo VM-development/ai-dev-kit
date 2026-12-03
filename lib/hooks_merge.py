@@ -77,6 +77,8 @@ def main():
                 "(backup at %s).\n" % (path, bak))
             sys.exit(0)
 
+    before = json.dumps(data, sort_keys=True) if os.path.exists(path) else None
+
     hooks = data.get("hooks")
     if not isinstance(hooks, dict):
         hooks = {}
@@ -102,6 +104,9 @@ def main():
         data["hooks"] = hooks
     else:
         data.pop("hooks", None)
+
+    if json.dumps(data, sort_keys=True) == before:
+        return                     # nothing of ours to add or remove: leave the file's bytes alone
 
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:

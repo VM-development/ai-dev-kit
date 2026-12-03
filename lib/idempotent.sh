@@ -11,6 +11,12 @@ put_file() {
   cat "$1" > "$2" && rm -f "$1"
 }
 
+# file_sum <file> : checksum of a file's content ("<crc>:<size>"), as recorded in
+#   .ai-dev-kit-config. It tells a file the kit wrote from one changed since.
+file_sum() {
+  cksum < "$1" | tr ' ' :
+}
+
 # backup_once <file> : copy <file> to <file>.adk-bak the first time we touch it.
 backup_once() {
   local f="$1"

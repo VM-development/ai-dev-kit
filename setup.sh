@@ -52,7 +52,9 @@ Options:
   --gitignore                 Add the generated files to .gitignore (keep them local)
   --no-gitignore              Don't add generated files to .gitignore (and don't prompt)
   --on-conflict=POLICY        When a file you already have collides: prompt | backup |
-                              skip | overwrite (default: prompt; --yes treats it as backup)
+                              skip | overwrite (default: prompt; --yes treats it as
+                              skip, so your file is kept). A file of the kit's that
+                              you changed counts as yours.
   --with-graphify             Add graphify (code knowledge graph; Python/uv dependency,
                               graph rebuild needed after code changes). A project that
                               already has it enabled keeps it without the flag.
