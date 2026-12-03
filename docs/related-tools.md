@@ -23,9 +23,9 @@ replaced by OpenSpec as the spec layer.) Everything else below is reference/opti
 
 | Tool | What it adds | Install | Agents |
 |---|---|---|---|
-| [OpenSpec](https://github.com/Fission-AI/OpenSpec) | Default spec layer (wired): change proposals with specs/design/tasks, `openspec validate`, archive-into-specs | installed by setup (`openspec init --tools <agents>`) | all (skills in `.agents/skills/`) |
+| [OpenSpec](https://github.com/Fission-AI/OpenSpec) | Default spec layer (wired): change proposals with specs/design/tasks, `openspec validate`, archive-into-specs | installed by setup (`openspec init --tools <agents>`, skills kept in the repo) | all (skills in `.agents/skills/`) |
 | [Context7 MCP](https://github.com/upstash/context7) | Up-to-date, version-specific library docs/API examples injected at runtime — kills outdated/hallucinated APIs | Remote MCP URL `https://mcp.context7.com/mcp` (no install) | all (MCP) |
-| [ponytail](https://github.com/DietrichGebert/ponytail) | Lazy-senior-dev skill: agent writes minimal code (YAGNI, stdlib/native first) — ~50% less code, stays safe. Complements Superpowers (methodology → less of it) | installed by setup by default (headless for Claude; codex plugin CLI) | all (plugin + `AGENTS.md`) |
+| [ponytail](https://github.com/DietrichGebert/ponytail) | Lazy-senior-dev skill: agent writes minimal code (YAGNI, stdlib/native first) — ~50% less code, stays safe. Complements Superpowers (methodology → less of it) | installed by setup by default, through each agent's plugin CLI | all (plugin + `AGENTS.md`) |
 | [Serena](https://github.com/oraios/serena) *(not wired — removed)* | LSP-backed semantic symbol nav + precise cross-file edits (40+ langs) — live intelligence vs. graphify's static graph | manual: `uvx --from git+https://github.com/oraios/serena serena-mcp-server` as an MCP entry (heaviest: uv+Python+LSP) | all (MCP) |
 | [claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | Diff-aware semantic vuln scan on PRs (first-party) | GitHub Action `anthropics/claude-code-security-review` | CI (needs `CLAUDE_API_KEY`; local `/security-review` uses Max instead) |
 
