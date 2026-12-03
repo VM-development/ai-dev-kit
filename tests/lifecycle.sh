@@ -700,6 +700,7 @@ T17="$(newdir)"; : > "$CALLS"
 if STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --no-ponytail --openspec-version=v3.2.1; then
   ok "--openspec-version exits 0"; else fail "--openspec-version exits 0"; fi
 check "--openspec-version: installed and pinned in CI" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17/.github/workflows/openspec-validate.yml'"
+check "setup says which copy your shell runs when it is not the pinned one" "grep -q 'OpenSpec 3.2.1 is in ~/.local/bin, but .*/openspec (1.0.0) comes first on your PATH' '$LOG'"
 W17="$T17/.github/workflows/openspec-validate.yml"; : > "$CALLS"
 STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --no-ponytail || fail "setup after --openspec-version exits 0"
 check "the project's OpenSpec version sticks on a run without the flag" "grep -q '^==> OpenSpec 3.2.1 ' '$LOG' && grep -q '@fission-ai/openspec@3.2.1\$' '$W17' && ! called 'installer OPENSPEC_VERSION=$PIN'"
