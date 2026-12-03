@@ -73,8 +73,8 @@ that is gone was removed by you, and stays removed. `setup.sh` recreates it. The
 checksum line is carried along, so a file that is only absent for now (another branch is
 checked out) is still the kit's when it is back. What the kit has retired — old
 commands, the critic agents, `docs/delivery-process.md` — goes through the same gate:
-removed while it is exactly what a kit wrote, kept once you edited it or when it is a
-file of your own under that name.
+removed while it is exactly what a kit wrote (a backup of yours beside it comes back in
+its place), kept once you edited it or when it is a file of your own under that name.
 
 Five kinds of file never go through that gate:
 

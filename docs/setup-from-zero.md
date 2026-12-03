@@ -323,7 +323,7 @@ wrote, file by file, so it can tell an untouched file from one you edited:
 |---|---|
 | The guides, the slash commands, the Copilot prompts and the CI check, as the kit wrote them | The new versions. One you edited is kept, and you are told |
 | The process hooks (an approval-file gate, a red-build stop hook) | Removed, and unwired from `.claude/settings.json`. The guardrail hooks stay |
-| Commands, critic agents and `docs/delivery-process.md` from the delivery process of still older versions | Removed by `update.sh` while they are as the kit wrote them. One you edited, or a file of your own under one of those names, is kept |
+| Commands, critic agents and `docs/delivery-process.md` from the delivery process of still older versions | Removed by `update.sh` while they are as the kit wrote them; a file of yours that the old kit had replaced comes back from its backup. One you edited, or a file of your own under one of those names, is kept |
 | `CLAUDE.md`: the import and the notes block | The workflow block is added between them |
 | `.claude/settings.json` | Gains `env.PONYTAIL_DEFAULT_MODE: "off"`; a pinned model stays |
 | `/openspec-*` skills | No longer used. Copies in the project are left where they are; copies OpenSpec installed for the whole machine (`~/.agents/skills/openspec-*`, linked from `~/.claude/skills/`) are named by `update.sh` and are yours to delete |
