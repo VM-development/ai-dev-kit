@@ -11,7 +11,7 @@
 #
 set -euo pipefail
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-unset CLAUDE_CONFIG_DIR ADK_PONYTAIL_REPO NO_GRAPHIFY WANT_GRAPHIFY ADK_OPENSPEC_VERSION OPENSPEC_VERSION || true
+unset CLAUDE_CONFIG_DIR ADK_PONYTAIL_REPO NO_GRAPHIFY WANT_GRAPHIFY NO_GITIGNORE GITIGNORE_GENERATED ADK_OPENSPEC_VERSION OPENSPEC_VERSION || true
 PIN="$(bash -c ". '$KIT/lib/install_openspec.sh'; echo \"\${ADK_OPENSPEC_VERSION:-}\"")"   # the version the kit pins
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); echo "  ok: $1"; }
@@ -85,7 +85,7 @@ export ADK_ROOT="$KIT" TARGET_DIR="$target" CODEX_HOME="$target/.codex-home" HOM
   CLAUDE_MODEL="${CLAUDE_MODEL:-}" CODEX_MODEL="${CODEX_MODEL:-m}" CODEX_REASONING=high \
   PROJECT_NAME=demo ADK_PKG=none WANT_GRAPHIFY="${WANT_GRAPHIFY:-}" NO_GRAPHIFY="${NO_GRAPHIFY:-}" \
   WANT_HOOKS="${WANT_HOOKS:-}" \
-  GITIGNORE_GENERATED="${GITIGNORE_GENERATED:-}" ON_CONFLICT="${ON_CONFLICT:-prompt}" \
+  GITIGNORE_GENERATED="${GITIGNORE_GENERATED:-}" NO_GITIGNORE="${NO_GITIGNORE:-}" ON_CONFLICT="${ON_CONFLICT:-prompt}" \
   ADK_PONYTAIL_REPO="${ADK_PONYTAIL_REPO:-https://github.com/DietrichGebert/ponytail}" ASSUME_YES=1
 mkdir -p "\$HOME"
 for f in log detect prompt idempotent toolinfo install_openspec install_ponytail scaffold; do
@@ -115,6 +115,7 @@ try: os.setsid()
 except OSError: pass
 os.execvp(sys.argv[1], sys.argv[1:])' "$@" </dev/null; }
 ROOT="$(mktemp -d)"                          # every scratch project lives under here
+FX="$KIT/tests/fixtures/kit-39c24f2"         # files exactly as the published kit wrote them
 newdir()    { mktemp -d "$ROOT/p.XXXXXX"; }
 
 echo "=== A) default mode: zero graphify mentions in generated files ==="
@@ -292,6 +293,7 @@ check "kit MCP entry removed"               "! grep -q '\"grep\"' '$T4/.mcp.json
 check "user MCP entry kept"                 "grep -q '\"mine\"' '$T4/.mcp.json'"
 check "MCP ledger removed"                  "[ ! -f '$T4/.ai-dev-kit-mcp' ]"
 check "a hand-built graph is recorded once" "[ \"\$(grep '^GRAPHIFY=' '$T4/.ai-dev-kit-config')\" = 'GRAPHIFY=1' ]"
+check "no manifest: update.sh scaffolds nothing" "[ ! -e '$T4/AGENTS.md' ] && [ ! -e '$T4/CLAUDE.md' ] && [ ! -e '$T4/docs/guides' ]"
 
 echo "=== G) OpenSpec: one pinned version, the openspec/ folder only ==="
 check "the kit pins one OpenSpec version"   "[ -n '$PIN' ]"
@@ -489,6 +491,10 @@ GITIGNORE_GENERATED=1 OSPEC=1 scaffold "$T11"
 check "--gitignore: generated files are ignored" "grep -qx '/AGENTS.md' '$T11/.gitignore' && grep -qx '/.claude/settings.json' '$T11/.gitignore' && grep -qx '/docs/roadmap.md' '$T11/.gitignore' && grep -qx '/.github/pull_request_template.md' '$T11/.gitignore'"
 before="$(cksum < "$T11/.gitignore")"; GITIGNORE_GENERATED=1 OSPEC=1 scaffold "$T11"
 check "--gitignore: the same list, in the same order, on the next run" "[ \"$before\" = \"\$(cksum < '$T11/.gitignore')\" ]"
+OSPEC=1 scaffold "$T11"
+check "--gitignore sticks on a run without the flag" "[ \"$before\" = \"\$(cksum < '$T11/.gitignore')\" ]"
+T11n="$(newdir)"; GITIGNORE_GENERATED=1 scaffold "$T11n"; NO_GITIGNORE=1 scaffold "$T11n"
+check "--no-gitignore turns it off"         "! grep -q '^/' '$T11n/.gitignore' && grep -qx '.ai-dev-kit-manifest' '$T11n/.gitignore'"
 echo 'spec' > "$T11/openspec/specs/mine.md"
 # What an older kit version left: /openspec-* skills in the project, recorded as its own.
 mkdir -p "$T11/.agents/skills/openspec-propose" "$T11/.claude/skills"
@@ -535,7 +541,7 @@ echo "=== L2) the retired process hooks leave a project an older kit set up ==="
 T13c="$(newdir)"; WANT_HOOKS=1 scaffold "$T13c"   # ... then give it what that kit added
 S13c="$T13c/.claude/settings.json"
 for f in process-gate.py process-stop.py; do
-  echo '# written by an older ai-dev-kit' > "$T13c/.claude/hooks/$f"
+  cp "$FX/.claude/hooks/$f" "$T13c/.claude/hooks/$f"       # exactly as that kit wrote it
   echo ".claude/hooks/$f" >> "$T13c/.ai-dev-kit-manifest"
 done
 python3 - "$S13c" <<'PY'
@@ -628,6 +634,75 @@ if STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --n
 check "--openspec-version: installed and pinned in CI" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17/.github/workflows/openspec-validate.yml'"
 if setup "$T17" --agents=claude --openspec-version='2.1.0;id' 2>/dev/null; then fail "a malformed --openspec-version is refused"; else ok "a malformed --openspec-version is refused"; fi
 if bash "$KIT/setup.sh" --help | grep -A1 -- '--openspec-version=' | grep -q "default: $PIN;"; then ok "--help names the pinned default"; else fail "--help names the pinned default"; fi
+
+echo "=== O) a project the published kit set up: new versions, retired pieces gone, your edits kept ==="
+# legacy <dir> : a Claude-only project as kit 39c24f2 left it, process hooks included.
+legacy() {
+  EN_CODEX="" EN_COPILOT="" WANT_HOOKS=1 OSPEC=1 scaffold "$1"
+  cp -R "$FX/." "$1/"; rm -f "$1/README.md"          # its guides, CI check and process hooks
+  rm -rf "$1/.github/pull_request_template.md" "$1/docs/roadmap.md" "$1/docs/decisions"
+  python3 - "$1" <<'PY'
+import json, os, re, sys
+t = sys.argv[1]
+p = os.path.join(t, "CLAUDE.md"); s = open(p).read()
+s = re.sub(r"<!-- >>> ai-dev-kit:claude-workflow >>> -->.*?<!-- <<< ai-dev-kit:claude-workflow <<< -->\n", "", s, flags=re.S)
+open(p, "w").write(s)
+p = os.path.join(t, ".claude/settings.json"); d = json.load(open(p))
+d.pop("env"); d["model"] = "claude-opus-4-8"
+kit = "$CLAUDE_PROJECT_DIR/.claude/hooks/"
+d["hooks"]["PreToolUse"].append({"matcher": "Edit|Write|MultiEdit", "hooks": [{"type": "command", "command": kit + "process-gate.py"}]})
+d["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": kit + "process-stop.py"}]}]
+json.dump(d, open(p, "w"), indent=2)
+p = os.path.join(t, ".ai-dev-kit-manifest")
+new = (".github/pull_request_template.md", "docs/roadmap.md", "docs/decisions/DECISIONS.md")
+keep = [l for l in open(p).read().split("\n") if l and l not in new]
+open(p, "w").write("\n".join(keep + [".claude/hooks/process-gate.py", ".claude/hooks/process-stop.py"]) + "\n")
+open(os.path.join(t, ".ai-dev-kit-config"), "w").write("GRAPHIFY=\nOPENSPEC=\n")   # no checksums yet
+PY
+}
+upgrade()   { EN_CODEX="" EN_COPILOT="" OSPEC=1 scaffold "$1"; }
+NEW="$(newdir)"; EN_CODEX="" EN_COPILOT="" WANT_HOOKS=1 OSPEC=1 scaffold "$NEW"   # what a new project gets
+same()      { cmp -s "$1/$3" "$2/$3"; }      # same <dir> <dir> <path>
+TL="$(newdir)"; legacy "$TL"
+check "fixture: the project starts with the old guide and no workflow" "cmp -s '$FX/docs/guides/develop-a-feature.md' '$TL/docs/guides/develop-a-feature.md' && ! grep -q 'Pick a lane' '$TL/CLAUDE.md'"
+upgrade "$TL"
+check "upgrade: both guides are the new versions" "same '$TL' '$NEW' docs/guides/develop-a-feature.md && same '$TL' '$NEW' docs/guides/test-a-feature.md"
+check "upgrade: the CI check is the pinned, strict one" "same '$TL' '$NEW' .github/workflows/openspec-validate.yml"
+check "upgrade: process hooks removed and unwired" "[ ! -e '$TL/.claude/hooks/process-gate.py' ] && [ ! -e '$TL/.claude/hooks/process-stop.py' ] && ! grep -q 'process-' '$TL/.claude/settings.json'"
+check "upgrade: guardrail hooks kept"       "[ -f '$TL/.claude/hooks/guard-bash.py' ] && grep -q guard-bash.py '$TL/.claude/settings.json'"
+check "upgrade: CLAUDE.md gains the workflow" "same '$TL' '$NEW' CLAUDE.md"
+check "upgrade: settings.json gains ponytail-off and keeps its model" "json '$TL/.claude/settings.json' 'd[\"env\"][\"PONYTAIL_DEFAULT_MODE\"] == \"off\" and d[\"model\"] == \"claude-opus-4-8\"'"
+check "upgrade: PR template, roadmap and decision log arrive" "[ -f '$TL/.github/pull_request_template.md' ] && [ -f '$TL/docs/roadmap.md' ] && [ -f '$TL/docs/decisions/DECISIONS.md' ]"
+check "upgrade: the manifest lists what a new project's does" "[ \"\$(sort '$TL/.ai-dev-kit-manifest')\" = \"\$(sort '$NEW/.ai-dev-kit-manifest')\" ]"
+before="$(snapshot "$TL")"; upgrade "$TL"
+check "upgrade: the run after changes nothing" "[ \"\$before\" = \"\$(snapshot '$TL')\" ]"
+TL2="$(newdir)"; legacy "$TL2"                  # ... where the team edited what the kit wrote
+echo 'our team rule' >> "$TL2/docs/guides/test-a-feature.md"
+echo '# our own step' >> "$TL2/.github/workflows/openspec-validate.yml"
+echo '# our own tweak' >> "$TL2/.claude/hooks/process-gate.py"
+upgrade "$TL2"
+check "upgrade: a guide you edited is kept, the other one is replaced" "grep -q 'our team rule' '$TL2/docs/guides/test-a-feature.md' && same '$TL2' '$NEW' docs/guides/develop-a-feature.md"
+check "upgrade: a CI check you edited is kept" "grep -q 'our own step' '$TL2/.github/workflows/openspec-validate.yml' && ! grep -q -- '--strict' '$TL2/.github/workflows/openspec-validate.yml'"
+check "upgrade: a retired hook you edited stays as a file, unwired" "grep -q 'our own tweak' '$TL2/.claude/hooks/process-gate.py' && ! grep -q 'process-' '$TL2/.claude/settings.json' && [ ! -e '$TL2/.claude/hooks/process-stop.py' ]"
+TL3="$(newdir)"; legacy "$TL3"                  # ... where the manifest claims files the team has since written itself
+for f in docs/guides/develop-a-feature.md docs/guides/test-a-feature.md .github/workflows/openspec-validate.yml; do
+  printf 'the team wrote this\n' > "$TL3/$f"
+done
+upgrade "$TL3"
+check "a stale manifest does not make the kit replace a team's files" "[ \"\$(cat '$TL3/docs/guides/develop-a-feature.md' '$TL3/docs/guides/test-a-feature.md' '$TL3/.github/workflows/openspec-validate.yml' | sort -u)\" = 'the team wrote this' ]"
+TL4="$(newdir)"; legacy "$TL4"                  # ... upgraded by update.sh instead of a setup run
+update "$TL4" --yes
+check "update.sh: guides and CI check refreshed" "same '$TL4' '$NEW' docs/guides/develop-a-feature.md && same '$TL4' '$NEW' docs/guides/test-a-feature.md && same '$TL4' '$NEW' .github/workflows/openspec-validate.yml"
+check "update.sh: retired hooks gone, workflow in CLAUDE.md" "[ ! -e '$TL4/.claude/hooks/process-gate.py' ] && ! grep -q 'process-' '$TL4/.claude/settings.json' && same '$TL4' '$NEW' CLAUDE.md"
+check "update.sh: agents come from the manifest - nothing appears for Codex or Copilot" "[ ! -e '$TL4/.codex' ] && [ ! -e '$TL4/.github/copilot-instructions.md' ] && [ ! -e '$TL4/.github/prompts' ] && [ ! -e '$TL4/.codex-home/prompts' ]"
+before="$(snapshot "$TL4")"; update "$TL4" --yes
+check "update.sh: the run after changes nothing" "[ \"\$before\" = \"\$(snapshot '$TL4')\" ]"
+TL5="$(newdir)"; legacy "$TL5"; before="$(snapshot "$TL5")"
+update "$TL5" --dry-run
+check "update.sh --dry-run: the project is left as it is" "[ \"\$before\" = \"\$(snapshot '$TL5')\" ]"
+TL6="$(newdir)"; GITIGNORE_GENERATED=1 scaffold "$TL6"; before="$(cksum < "$TL6/.gitignore")"
+update "$TL6" --yes
+check "update.sh: a project in --gitignore mode stays in it" "[ \"$before\" = \"\$(cksum < '$TL6/.gitignore')\" ]"
 
 rm -rf "$ROOT" "$STUB" "$OLDCLI" "$REFUSE"
 echo

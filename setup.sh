@@ -56,8 +56,10 @@ Options:
   --no-openspec               Skip OpenSpec install + init
   --openspec-version=X        OpenSpec version to install and to pin in the CI check
                               (default: ${ADK_OPENSPEC_VERSION}; or set ADK_OPENSPEC_VERSION)
-  --gitignore                 Add the generated files to .gitignore (keep them local)
-  --no-gitignore              Don't add generated files to .gitignore (and don't prompt)
+  --gitignore                 Add the generated files to .gitignore (keep them local).
+                              A project set up this way stays so without the flag.
+  --no-gitignore              Don't add generated files to .gitignore (and don't prompt);
+                              turns --gitignore off where an earlier run enabled it
   --on-conflict=POLICY        When a file you already have collides: prompt | backup |
                               skip | overwrite (default: prompt; --yes treats it as
                               skip, so your file is kept). A file of the kit's that
@@ -120,7 +122,7 @@ done
 
 export ASSUME_YES QUIET DRY_RUN CLAUDE_MODEL CODEX_MODEL CODEX_REASONING \
        GITIGNORE_GENERATED ON_CONFLICT SUPERPOWERS_MARKETPLACE \
-       WANT_GRAPHIFY NO_GRAPHIFY WANT_HOOKS WANT_PONYTAIL WANT_OPENSPEC
+       WANT_GRAPHIFY NO_GRAPHIFY NO_GITIGNORE WANT_HOOKS WANT_PONYTAIL WANT_OPENSPEC
 
 case "$ON_CONFLICT" in
   prompt|backup|skip|overwrite) ;;
@@ -213,6 +215,7 @@ main() {
   [ -n "${EN_CLAUDE:-}" ] && log_dim "Claude model: ${CLAUDE_MODEL:-not pinned} (pin one with --claude-model=NAME)"
   [ -n "${EN_CODEX:-}" ]  && log_dim "Codex model:  $CODEX_MODEL (change with --codex-model=NAME)"
   decide_superpowers
+  resolve_local_mode            # a project that ignores its generated files keeps doing so
   decide_gitignore
   resolve_graphify              # a project that already uses graphify keeps it
   decide_extras

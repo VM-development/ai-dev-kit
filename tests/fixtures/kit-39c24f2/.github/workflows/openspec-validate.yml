@@ -1,0 +1,28 @@
+# Deterministic spec check (installed by ai-dev-kit): validates OpenSpec changes and
+# specs whenever they are touched. `openspec validate` exits 1 on structural issues,
+# which fails the job. Runs only when openspec/ files change, so it costs nothing
+# on ordinary code PRs.
+name: OpenSpec Validate
+
+on:
+  pull_request:
+    paths:
+      - "openspec/**"
+  push:
+    branches: [main]
+    paths:
+      - "openspec/**"
+
+jobs:
+  openspec-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - run: npm install -g @fission-ai/openspec@latest
+      - run: openspec validate --all --no-interactive

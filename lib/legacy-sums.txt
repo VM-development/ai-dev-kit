@@ -1,0 +1,22 @@
+# Checksums of files that published kit versions wrote into projects before the kit
+# recorded any (the "sum" lines of .ai-dev-kit-config), for the paths later versions
+# replace or retire. A file in a project that matches one of them was never edited: it
+# may be refreshed or removed. One that matches none is treated as yours and kept.
+# Read by _unedited in lib/scaffold.sh. Format: "sum <crc>:<size> <path in the project>",
+# from `git show <commit>:<template> | cksum`. Never remove a line.
+
+# docs/guides: bc4bec0, 39c24f2, bd27352
+sum 3867794205:2272 docs/guides/develop-a-feature.md
+sum 33994622:3004 docs/guides/develop-a-feature.md
+sum 494083257:3148 docs/guides/develop-a-feature.md
+# bc4bec0, 39c24f2
+sum 4250693554:3030 docs/guides/test-a-feature.md
+sum 1382926085:2950 docs/guides/test-a-feature.md
+# the CI check: 39c24f2, 5bb598d
+sum 3756448780:770 .github/workflows/openspec-validate.yml
+sum 241114307:979 .github/workflows/openspec-validate.yml
+# the process hooks, retired: bc4bec0, 39c24f2
+sum 1034748647:2453 .claude/hooks/process-gate.py
+sum 4185145227:2656 .claude/hooks/process-gate.py
+sum 12460533:2088 .claude/hooks/process-stop.py
+sum 2808509380:2101 .claude/hooks/process-stop.py

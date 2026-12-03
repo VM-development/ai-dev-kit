@@ -20,11 +20,13 @@ _manifest() { printf '%s' "${ADK_MANIFEST:-$TARGET_DIR/.ai-dev-kit-manifest}"; }
 
 _PRIOR_MANIFEST=""   # the manifest of the last run
 _PRIOR_SUMS=""       # its "sum <cksum> <path>" lines
+_LEGACY_SUMS=""      # the same for files that older kit versions wrote (lib/legacy-sums.txt)
 _WROTE=""            # paths written in this run, one per line
 _load_prior_manifest() {
   local m="$TARGET_DIR/.ai-dev-kit-manifest"
   if [ -f "$m" ]; then _PRIOR_MANIFEST="$(cat "$m")"; else _PRIOR_MANIFEST=""; fi
   _PRIOR_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
+  _LEGACY_SUMS="$(grep '^sum ' "$ADK_ROOT/lib/legacy-sums.txt" 2>/dev/null || true)"
   _WROTE=""
 }
 
@@ -35,13 +37,20 @@ _kit_owns() {
 }
 
 # _unedited <abs> <rel> : true while a file the kit created still has the content the kit
-# gave it. A file from a kit version that recorded no checksum counts as untouched, which
-# is how that version treated it. (Kit paths contain no spaces.)
+# gave it. Asked of this project's checksums first. A file with none was written by a
+# kit version from before they were recorded: it is compared with what those versions
+# wrote, where that is known (the paths this version replaces or retires); anywhere
+# else it counts as untouched, which is how those versions treated it.
+# (Kit paths contain no spaces.)
 _unedited() {
-  case $'\n'"$_PRIOR_SUMS"$'\n' in
-    *$'\n'"sum $(file_sum "$1") $2"$'\n'*) return 0 ;;
-    *" $2"$'\n'*) return 1 ;;
-  esac
+  local mine known
+  mine="sum $(file_sum "$1") $2"
+  for known in "$_PRIOR_SUMS" "$_LEGACY_SUMS"; do
+    case $'\n'"$known"$'\n' in
+      *$'\n'"$mine"$'\n'*) return 0 ;;
+      *" $2"$'\n'*) return 1 ;;
+    esac
+  done
   return 0
 }
 
@@ -225,6 +234,20 @@ resolve_graphify() {
              b && $0=="graphify-out/"{found=1} END{exit !found}' "$TARGET_DIR/.gitignore" 2>/dev/null; then
     WANT_GRAPHIFY=1; export WANT_GRAPHIFY
     log_dim "graphify is already enabled for this project - keeping it (--no-graphify turns it off)."
+  fi
+  return 0
+}
+
+# --gitignore ("local mode") sticks, like graphify: a project whose kit block already
+# ignores the generated files keeps ignoring them on a run without the flag - otherwise
+# they would all turn up as untracked. --no-gitignore (NO_GITIGNORE) turns it off.
+resolve_local_mode() {
+  [ -z "${GITIGNORE_GENERATED:-}" ] || return 0
+  [ -z "${NO_GITIGNORE:-}" ] || return 0
+  if awk '/^# >>> ai-dev-kit:gitignore >>>/{b=1; next} /^# <<< ai-dev-kit:gitignore <<</{b=0}
+          b && /^\//{found=1} END{exit !found}' "$TARGET_DIR/.gitignore" 2>/dev/null; then
+    GITIGNORE_GENERATED=1; export GITIGNORE_GENERATED
+    log_dim "Generated files are already ignored here (--gitignore) - keeping that (--no-gitignore turns it off)."
   fi
   return 0
 }
@@ -425,6 +448,7 @@ _merge_claude_settings() {
 # run; MCP servers and anything else added since are kept.
 _refresh_codex_model() {
   local f="$1" tmp m r
+  [ -n "${CODEX_MODEL:-}" ] || return 0        # nothing was asked for (update.sh)
   m="$(printf '%s' "$CODEX_MODEL" | sed -e 's/[\\&|]/\\&/g')"
   r="$(printf '%s' "$CODEX_REASONING" | sed -e 's/[\\&|]/\\&/g')"
   tmp="$(mktemp)"
@@ -510,6 +534,7 @@ scaffold_project() {
 
   _load_prior_manifest
   resolve_graphify
+  resolve_local_mode
   # Build the manifest in a temp file; it's moved into place only after a clean run
   # (step 7), so a mid-run abort leaves no partial manifest for uninstall to trust.
   # The temp is cleaned on any exit (success path empties ADK_MANIFEST first).

@@ -32,3 +32,12 @@ if grep -qE '\{\{[A-Z_]+\}\}' "$example"; then
   echo "FAIL: examples/filled/AGENTS.md still has an unfilled {{PLACEHOLDER}}"; exit 1
 fi
 echo "OK: examples/filled/AGENTS.md matches the template's sections"
+
+# The fixtures are files a published kit wrote into projects. The upgrade recognises such a
+# file by its checksum, so each one must be in lib/legacy-sums.txt.
+fx="$root/tests/fixtures/kit-39c24f2"
+while IFS= read -r f; do
+  line="sum $(cksum < "$fx/$f" | tr ' ' :) $f"
+  grep -qxF "$line" "$root/lib/legacy-sums.txt" || { echo "FAIL: lib/legacy-sums.txt does not list: $line"; exit 1; }
+done < <(cd "$fx" && find . -type f ! -name README.md | sed 's|^\./||' | sort)
+echo "OK: lib/legacy-sums.txt knows the files of the published kit"

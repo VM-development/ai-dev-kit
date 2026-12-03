@@ -9,8 +9,11 @@
 # moves to the version the kit pins (never "latest" - it has to match the project's CI
 # check); graphify where enabled; and the Claude Code plugins (Superpowers, ponytail)
 # through `claude plugin update`. Codex / Copilot CLI plugins update inside those agents.
-# This does NOT touch the kit's own scaffolded files or re-run setup - use setup.sh
-# for that.
+#
+# In a project the kit set up (it has a manifest), the files the kit wrote and you have
+# not changed are brought up to date as well - guides, commands, the CI check, the
+# workflow in CLAUDE.md - and what the kit has retired is removed. A file of yours, or one
+# of the kit's that you edited, is kept. Nothing is installed here: setup.sh does that.
 #
 set -euo pipefail
 
@@ -229,5 +232,24 @@ if has_cmd specify; then
 fi
 
 [ -z "$LEGACY_FOUND" ] && log_dim "Nothing legacy found - already clean."
+
+# 5. Project files, where the kit set the project up: the same scaffolding step setup.sh
+#    runs, for the agents the manifest shows, keeping every file that is yours.
+MANIFEST="$TARGET_DIR/.ai-dev-kit-manifest"
+if [ -f "$MANIFEST" ]; then
+  EN_CLAUDE="";  if grep -qE '^(CLAUDE\.md$|\.claude/)' "$MANIFEST"; then EN_CLAUDE=1; fi
+  EN_CODEX="";   if grep -qx '.codex/config.toml' "$MANIFEST" && [ -f "$TARGET_DIR/.codex/config.toml" ]; then EN_CODEX=1; fi
+  EN_COPILOT=""; if grep -qE '^\.github/(copilot-instructions\.md$|prompts/)' "$MANIFEST"; then EN_COPILOT=1; fi
+  if is_dry; then
+    log_step "Project files"
+    log_dim "[dry] refresh the kit's own files for:${EN_CLAUDE:+ claude}${EN_CODEX:+ codex}${EN_COPILOT:+ copilot} (yours are kept)"
+  else
+    ASSUME_YES=1; ON_CONFLICT=skip
+    export TARGET_DIR EN_CLAUDE EN_CODEX EN_COPILOT ASSUME_YES ON_CONFLICT
+    # shellcheck source=/dev/null
+    . "$ADK_ROOT/lib/scaffold.sh"
+    scaffold_project
+  fi
+fi
 
 log_step "Update complete"
