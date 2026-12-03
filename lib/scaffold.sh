@@ -354,18 +354,26 @@ gitignore_step() {
   return 0
 }
 
-# Claude-only guardrail hooks (--with-hooks). hooks_merge.py is declarative: it rewrites
-# exactly the kit's entries in settings.json (user hooks untouched).
+# Claude-only guardrail hooks. --with-hooks installs the two scripts and wires them:
+# hooks_merge.py is declarative and rewrites exactly the kit's entries in settings.json
+# (user hooks untouched). Without the flag, a script an earlier run installed is still
+# brought up to date, like every other kit file; the wiring is left as you have it.
 scaffold_hooks() {
-  has_cmd python3 || { log_warn "python3 not found - skipping Claude hooks."; return 0; }
-  local f
-  mkdir -p "$TARGET_DIR/.claude/hooks"
+  local f rel
+  if ! has_cmd python3; then
+    [ -z "${WANT_HOOKS:-}" ] || log_warn "python3 not found - skipping Claude hooks."
+    return 0
+  fi
   for f in guard-bash.py guard-paths.py; do
-    should_write "$TARGET_DIR/.claude/hooks/$f" ".claude/hooks/$f" || continue   # yours once edited
-    cp "$ADK_ROOT/templates/claude/hooks/$f" "$TARGET_DIR/.claude/hooks/$f"
-    chmod +x "$TARGET_DIR/.claude/hooks/$f" 2>/dev/null || true
-    record_manifest ".claude/hooks/$f"
+    rel=".claude/hooks/$f"
+    if [ -z "${WANT_HOOKS:-}" ] && ! { _kit_owns "$rel" && [ -f "$TARGET_DIR/$rel" ]; }; then continue; fi
+    should_write "$TARGET_DIR/$rel" "$rel" || continue   # yours once edited
+    mkdir -p "$TARGET_DIR/.claude/hooks"
+    cp "$ADK_ROOT/templates/claude/hooks/$f" "$TARGET_DIR/$rel"
+    chmod +x "$TARGET_DIR/$rel" 2>/dev/null || true
+    record_manifest "$rel"
   done
+  [ -n "${WANT_HOOKS:-}" ] || return 0
   if python3 "$ADK_ROOT/lib/hooks_merge.py" "$TARGET_DIR/.claude/settings.json"; then
     log_success "Claude guardrail hooks -> .claude/hooks/ + settings.json (deny secrets / dangerous cmds)"
     tool_info hooks
@@ -403,7 +411,7 @@ _retire_process_hooks() {
 
 scaffold_extras() {
   _retire_process_hooks
-  if [ -n "${WANT_HOOKS:-}" ] && [ -n "${EN_CLAUDE:-}" ]; then scaffold_hooks; fi
+  if [ -n "${EN_CLAUDE:-}" ]; then scaffold_hooks; fi
   return 0
 }
 

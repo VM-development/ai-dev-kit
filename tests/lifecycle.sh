@@ -640,6 +640,15 @@ WANT_HOOKS=1 scaffold "$T13e"
 check "a hook of yours in .claude/hooks/ is not taken for the kit's" "grep -q our-format.sh '$T13e/.claude/settings.json' && grep -q guard-bash.py '$T13e/.claude/settings.json'"
 uninstall "$T13e" --yes
 check "... and uninstall gives settings.json back as it was, your hook included" "cmp -s '$T13e/.claude/settings.json' '$ROOT/own-hook.json' && [ -f '$T13e/.claude/hooks/our-format.sh' ] && [ ! -e '$T13e/.claude/hooks/guard-bash.py' ]"
+T13d="$(newdir)"; WANT_HOOKS=1 scaffold "$T13d"
+echo '# as an older kit wrote it' >> "$T13d/.claude/hooks/guard-bash.py"       # an older version of the script, on record as the kit's
+sed -i.x "s|^sum .* \.claude/hooks/guard-bash\.py\$|sum $(cksum < "$T13d/.claude/hooks/guard-bash.py" | tr ' ' :) .claude/hooks/guard-bash.py|" "$T13d/.ai-dev-kit-config"; rm -f "$T13d/.ai-dev-kit-config.x"
+python3 "$KIT/lib/hooks_merge.py" --remove "$T13d/.claude/settings.json"        # ... in a project where you unwired the hooks yourself
+update "$T13d" --yes
+check "update.sh brings a guardrail script up to date, without --with-hooks" "cmp -s '$T13d/.claude/hooks/guard-bash.py' '$KIT/templates/claude/hooks/guard-bash.py'"
+check "... and leaves the wiring as you have it" "! grep -q guard-bash.py '$T13d/.claude/settings.json'"
+T13f="$(newdir)"; scaffold "$T13f"; update "$T13f" --yes
+check "a project without the hooks gets none from a plain run or an update" "[ ! -e '$T13f/.claude/hooks' ]"
 
 echo "=== L2) the retired process hooks leave a project an older kit set up ==="
 T13c="$(newdir)"; legacy "$T13c"; S13c="$T13c/.claude/settings.json"
