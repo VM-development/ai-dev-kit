@@ -773,6 +773,11 @@ T17s="$(newdir)"; scaffold "$T17s"; mkdir -p "$T17s/.home/.local/bin"       # th
 printf '#!/bin/sh\n[ "$1" = --version ] && echo 1.0.0\n' > "$T17s/.home/.local/bin/openspec"; chmod +x "$T17s/.home/.local/bin/openspec"
 : > "$CALLS"; update "$T17s" --yes
 check "update.sh: a stale copy off your PATH does not make it report the wrong version" "! grep -q 'is still' '$LOG' && grep -q 'OpenSpec $PIN is installed' '$LOG' && ! called 'installer'"
+NOOS="$(mktemp -d)"; cp "$STUB"/* "$NOOS"/; rm -f "$NOOS/openspec" "$NOOS/calls" "$NOOS/setup.log"   # a PATH with no openspec on it
+T17n="$(newdir)"; scaffold "$T17n"; mkdir -p "$T17n/.home/.local/bin"
+printf '#!/bin/sh\n[ "$1" = --version ] && echo %s\n' "$PIN" > "$T17n/.home/.local/bin/openspec"; chmod +x "$T17n/.home/.local/bin/openspec"
+( PATH="$NOOS:/usr/bin:/bin:/usr/sbin:/sbin"; update "$T17n" --yes )
+check "update.sh: the pinned copy in ~/.local/bin, off your PATH, is named where it is" "grep -q 'OpenSpec $PIN is installed (.*/.local/bin/openspec)' '$LOG'"
 T17c="$(newdir)"; cp -R "$T17/." "$T17c/"; find "$T17c" -name '.ai-dev-kit-*' -delete; rm -rf "$T17c/.home"   # a teammate's clone
 : > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 setup "$T17c" --agents=claude --no-superpowers --no-ponytail || fail "teammate setup exits 0"
 check "a teammate gets the version the committed CI check names" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17c/.github/workflows/openspec-validate.yml'"

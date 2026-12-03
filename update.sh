@@ -97,19 +97,19 @@ OPENSPEC_YOURS="$(PATH="$ADK_USER_PATH"; command -v openspec 2>/dev/null || true
 if [ -z "$OPENSPEC_YOURS" ] && ! has_cmd openspec; then
   log_dim "OpenSpec not on PATH - skipping (setup.sh installs it)."
 elif is_dry; then
-  log_dim "[dry] make sure OpenSpec $ADK_OPENSPEC_VERSION is installed (your shell runs: ${OPENSPEC_YOURS:-none} $(_openspec_version "${OPENSPEC_YOURS:-openspec}"))"
+  log_dim "[dry] make sure OpenSpec $ADK_OPENSPEC_VERSION is installed (your shell runs: ${OPENSPEC_YOURS:-none}${OPENSPEC_YOURS:+ $(_openspec_version "$OPENSPEC_YOURS")})"
 else
   _openspec_install_cli || true
   # Report the copy your shell runs when it is the pinned one; else the one this run uses.
   # (An old copy in ~/.local/bin, which only this run has on PATH, says nothing about yours.)
   OPENSPEC_NOW="$(PATH="$ADK_USER_PATH"; command -v openspec 2>/dev/null || true)"
-  if [ "$(_openspec_version "${OPENSPEC_NOW:-openspec}")" != "$ADK_OPENSPEC_VERSION" ]; then
+  if [ -z "$OPENSPEC_NOW" ] || [ "$(_openspec_version "$OPENSPEC_NOW")" != "$ADK_OPENSPEC_VERSION" ]; then
     OPENSPEC_NOW="$(command -v openspec 2>/dev/null || true)"
   fi
-  if [ "$(_openspec_version "${OPENSPEC_NOW:-openspec}")" = "$ADK_OPENSPEC_VERSION" ]; then
+  if [ -n "$OPENSPEC_NOW" ] && [ "$(_openspec_version "$OPENSPEC_NOW")" = "$ADK_OPENSPEC_VERSION" ]; then
     log_success "OpenSpec $ADK_OPENSPEC_VERSION is installed ($OPENSPEC_NOW)."
   else
-    log_warn "OpenSpec is still $(_openspec_version "${OPENSPEC_NOW:-openspec}") - install $ADK_OPENSPEC_VERSION: curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION=$ADK_OPENSPEC_VERSION sh"
+    log_warn "OpenSpec is still ${OPENSPEC_NOW:+$(_openspec_version "$OPENSPEC_NOW")} - install $ADK_OPENSPEC_VERSION: curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION=$ADK_OPENSPEC_VERSION sh"
   fi
 fi
 
