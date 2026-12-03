@@ -97,10 +97,12 @@ SH
 # scaffold <target> : the scaffolding step alone. OSPEC=1 runs the OpenSpec step first, as
 # a setup with OpenSpec does (the stub CLI above; nothing is installed).
 scaffold()  { if [ -n "${OSPEC:-}" ]; then kit "$1" 'install_openspec; scaffold_project'; else kit "$1" scaffold_project; fi; }
-# The three entry points, each with HOME inside the scratch project.
-setup()     { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/setup.sh" "$t" --yes "$@" >"$LOG" 2>&1 ); }
-update()    { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/update.sh" "$t" "$@" >"$LOG" 2>&1 ) || fail "update.sh $* exits 0"; }
-uninstall() { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/uninstall.sh" "$t" "$@" >"$LOG" 2>&1 ) || fail "uninstall.sh $* exits 0"; }
+# The three entry points, each with HOME inside the scratch project. Success means exit
+# status 0 AND the script's last line: bash 3.2 exits 0 from an unbound-variable abort
+# whenever an EXIT trap is set, so the status alone proves nothing.
+setup()     { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/setup.sh" "$t" --yes "$@" >"$LOG" 2>&1 ) && grep -q '^==> Done' "$LOG"; }
+update()    { local t="$1"; shift; { ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/update.sh" "$t" "$@" >"$LOG" 2>&1 ) && grep -q '^==> Update complete' "$LOG"; } || fail "update.sh $* runs to the end"; }
+uninstall() { local t="$1"; shift; { ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/uninstall.sh" "$t" "$@" >"$LOG" 2>&1 ) && grep -q '^==> Done' "$LOG"; } || fail "uninstall.sh $* runs to the end"; }
 snapshot()  { ( cd "$1" && find . -path ./.home -prune -o -type f -exec cksum {} + | sort -k3 ); }
 # json <file> <python expression over d> : true when the file parses and the expression holds.
 json()      { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null; }

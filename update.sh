@@ -252,8 +252,9 @@ if [ -f "$MANIFEST" ]; then
     log_step "Project files"
     log_dim "[dry] refresh the kit's own files for:${EN_CLAUDE:+ claude}${EN_CODEX:+ codex}${EN_COPILOT:+ copilot} (yours are kept)"
   else
-    ASSUME_YES=1; ON_CONFLICT=skip
-    export TARGET_DIR EN_CLAUDE EN_CODEX EN_COPILOT ASSUME_YES ON_CONFLICT
+    # Nothing is asked and no model is named here: models are setup.sh's to set.
+    ASSUME_YES=1; ON_CONFLICT=skip; CLAUDE_MODEL=""; CODEX_MODEL=""; CODEX_REASONING=""
+    export TARGET_DIR EN_CLAUDE EN_CODEX EN_COPILOT ASSUME_YES ON_CONFLICT CLAUDE_MODEL CODEX_MODEL CODEX_REASONING
     # shellcheck source=/dev/null
     . "$ADK_ROOT/lib/scaffold.sh"
     scaffold_project

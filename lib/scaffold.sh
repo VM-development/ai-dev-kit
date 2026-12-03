@@ -462,7 +462,7 @@ _refresh_codex_model() {
   local f="$1" tmp m r
   [ -n "${CODEX_MODEL:-}" ] || return 0        # nothing was asked for (update.sh)
   m="$(printf '%s' "$CODEX_MODEL" | sed -e 's/[\\&|]/\\&/g')"
-  r="$(printf '%s' "$CODEX_REASONING" | sed -e 's/[\\&|]/\\&/g')"
+  r="$(printf '%s' "${CODEX_REASONING:-}" | sed -e 's/[\\&|]/\\&/g')"
   tmp="$(mktemp)"
   if sed -e "s|^\\(model = \\)\"[^\"]*\"|\\1\"$m\"|" \
          -e "s|^\\(model_reasoning_effort = \\)\"[^\"]*\"|\\1\"$r\"|" "$f" > "$tmp"; then
@@ -549,9 +549,9 @@ scaffold_project() {
   resolve_local_mode
   # Build the manifest in a temp file; it's moved into place only after a clean run
   # (step 7), so a mid-run abort leaves no partial manifest for uninstall to trust.
-  # The temp is cleaned on any exit (success path empties ADK_MANIFEST first).
+  # No EXIT trap cleans it up: with one set, bash 3.2 (macOS /bin/bash) exits 0 from an
+  # unbound-variable abort, and a run that died half-way must not look like a success.
   ADK_MANIFEST="$(mktemp)"; export ADK_MANIFEST
-  trap 'rm -f "${ADK_MANIFEST:-/nonexistent-adk-tmp}" 2>/dev/null || true' EXIT
 
   # 1. AGENTS.md - single source of truth (incl. Standards). Never clobber an existing one.
   if [ ! -f "$TARGET_DIR/AGENTS.md" ]; then
@@ -583,11 +583,13 @@ scaffold_project() {
     local cc=".codex/config.toml"
     if [ -f "$TARGET_DIR/$cc" ] && _kit_owns "$cc"; then
       _refresh_owned "$cc" _refresh_codex_model
+    elif [ -z "${CODEX_MODEL:-}" ]; then
+      :     # update.sh names no model: a config.toml that is not there is setup.sh's to write
     elif should_write "$TARGET_DIR/$cc" "$cc"; then
       render_template "$KIT/templates/codex/config.toml.tmpl" "$TARGET_DIR/$cc"
       record_manifest "$cc"
     fi
-    log_success "Codex -> .codex/config.toml (model=$CODEX_MODEL). Reads AGENTS.md natively."
+    log_success "Codex -> .codex/config.toml${CODEX_MODEL:+ (model=$CODEX_MODEL)}. Reads AGENTS.md natively."
   fi
 
   # 4. Copilot
