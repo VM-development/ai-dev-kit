@@ -69,9 +69,14 @@ file, an interactive run asks about a file the kit never wrote, and
 overwritten: with one in place the file is kept. Both files are gitignored.
 
 `update.sh` runs the same scaffolding step with one difference: a path the manifest lists
-that is gone was removed by you, and stays removed. `setup.sh` recreates it.
+that is gone was removed by you, and stays removed. `setup.sh` recreates it. The file's
+checksum line is carried along, so a file that is only absent for now (another branch is
+checked out) is still the kit's when it is back. What the kit has retired — old
+commands, the critic agents, `docs/delivery-process.md` — goes through the same gate:
+removed while it is exactly what a kit wrote, kept once you edited it or when it is a
+file of your own under that name.
 
-Four kinds of file never go through that gate:
+Five kinds of file never go through that gate:
 
 - **Merge targets** — `CLAUDE.md` (the `@AGENTS.md` line and two managed blocks),
   `.gitignore` (one block), `.claude/settings.json` (one key, and a model only with
@@ -84,11 +89,19 @@ Four kinds of file never go through that gate:
   has just created, and records nothing under `openspec/` in the manifest.
 - **`.codex/config.toml`** — only its two model lines are refreshed, and only by
   `setup.sh`.
+- **`~/.codex/prompts/*.md`** — outside the project and shared by every project, so
+  there is no manifest and no checksum for them. A prompt is the kit's while it carries
+  the line `<!-- ai-dev-kit:command -->`: rewritten on every run, removed by uninstall.
+  Without that line it is yours: kept, replaced only on `--on-conflict` (`backup` keeps
+  one copy, once), and uninstall puts no backup over it. `CODEX_PROMPTS=` in
+  `.ai-dev-kit-config` names the commands the last run handled, so `update.sh` leaves a
+  prompt you deleted deleted and still writes the prompt of a command added since.
 
 Two values in the CI check are the project's and stick across runs: the OpenSpec version
 (a run without `--openspec-version` follows the one the check names) and the push branch
 (the one the check names, else `origin/HEAD`, else `main`/`master`, else the only branch
-there is; never the branch that happens to be checked out).
+there is; never the branch that happens to be checked out). An older kit's untouched
+check is not asked for the branch: that kit wrote `main` into every project.
 
 ## Layout
 ```

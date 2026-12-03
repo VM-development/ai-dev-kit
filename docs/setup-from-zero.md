@@ -314,15 +314,16 @@ Then commit and open the pull request for the setup itself.
 
 ### Coming from an older ai-dev-kit
 
-A project that an earlier kit version set up is upgraded by the same command, or by
-`~/.ai-dev-kit/update.sh .`. The kit knows what every published version wrote, file by
-file, so it can tell an untouched file from one you edited — in any clone, whether or not
-it still has that version's manifest:
+A project that an earlier kit version set up is upgraded by the same command — in any
+clone, whether or not it still has that version's manifest — or, on the machine that has
+the manifest, by `~/.ai-dev-kit/update.sh .`. The kit knows what every published version
+wrote, file by file, so it can tell an untouched file from one you edited:
 
 | Was | Becomes |
 |---|---|
 | The guides, the slash commands, the Copilot prompts and the CI check, as the kit wrote them | The new versions. One you edited is kept, and you are told |
 | The process hooks (an approval-file gate, a red-build stop hook) | Removed, and unwired from `.claude/settings.json`. The guardrail hooks stay |
+| Commands, critic agents and `docs/delivery-process.md` from the delivery process of still older versions | Removed by `update.sh` while they are as the kit wrote them. One you edited, or a file of your own under one of those names, is kept |
 | `CLAUDE.md`: the import and the notes block | The workflow block is added between them |
 | `.claude/settings.json` | Gains `env.PONYTAIL_DEFAULT_MODE: "off"`; a pinned model stays |
 | `/openspec-*` skills | No longer used. Copies in the project are left where they are; copies OpenSpec installed for the whole machine (`~/.agents/skills/openspec-*`, linked from `~/.claude/skills/`) are named by `update.sh` and are yours to delete |
@@ -618,7 +619,7 @@ beyond the project:
 | A file the kit replaced with `--on-conflict=backup` | Your backup comes back. If you edited the kit's copy since, both stay |
 | `.claude/settings.json` | The kit's key, and a model it pinned, are removed; your keys stay, a model you set yourself included. The file goes only if nothing of yours is in it |
 | `graphify-out/` | Left. `--with-graphify` deletes it, unless it is tracked in git |
-| The kit's Codex prompts in `~/.codex/prompts/` | Removed. They are user-global, so other projects using them lose them too; re-run setup there |
+| The kit's Codex prompts in `~/.codex/prompts/` | Removed. They are user-global, so other projects using them lose them too; re-run setup there. A prompt you wrote yourself stays, and no backup is put over it |
 | Superpowers, graphify | Left, unless you pass `--with-superpowers` / `--with-graphify` |
 | ponytail, the OpenSpec CLI | Left. Remove with `claude plugin uninstall ponytail@ponytail` and `rm ~/.local/bin/openspec` |
 

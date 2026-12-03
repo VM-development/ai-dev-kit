@@ -137,17 +137,23 @@ the lint/test installs, then commit it to the **default branch**.
   kit's template changes; one you edited is yours from then on and is kept.
 - **A teammate** who clones a project that has these files committed runs the same
   bootstrap command with no extra flag. It installs the per-machine tools and changes no
-  tracked file. The scaffolded `docs/guides/develop-a-feature.md` carries the exact command.
+  tracked file — also after the kit's templates have moved on. New versions of the kit's
+  files come from the machine that set the project up, which holds the record of what
+  the kit wrote: a run there refreshes them, and the commit brings them to everyone. The
+  scaffolded `docs/guides/develop-a-feature.md` carries the exact command.
 - **A project set up by an older kit version** gets the new guides, commands, CI check
-  and workflow on the next run or on `update.sh`, loses the retired process hooks, and
-  keeps whatever was edited. The kit knows what every published version wrote, so this
-  works in any clone, with or without that version's manifest. Its `AGENTS.md` is not
-  rewritten: `/fill-agents` adds the three new sections.
+  and workflow on the next setup run, loses the retired process hooks, and keeps whatever
+  was edited. The kit knows what every published version wrote, so a setup run does this
+  in any clone, with or without that version's manifest; `update.sh` does it where the
+  manifest is. Its `AGENTS.md` is not rewritten: `/fill-agents` adds the three new
+  sections.
 
 **Share vs. local — `.gitignore`.** Your agent config (`AGENTS.md`, `CLAUDE.md`, `.claude/`,
 `.codex/`, `.github/`, `openspec/`, `docs/`) is committed by default, so the whole team
 shares one setup. (Codex has no project scope for prompts, so its copies of the slash
-commands live in `~/.codex/prompts/`, per user.) `*.local.*`, `.claude/settings.local.json`,
+commands live in `~/.codex/prompts/`, per user. A prompt there is the kit's while it
+carries the line `<!-- ai-dev-kit:command -->`, and is rewritten on every run; delete
+that line and the prompt is yours.) `*.local.*`, `.claude/settings.local.json`,
 `*.adk-bak`, `.ai-dev-kit-manifest` and `.ai-dev-kit-config` are ignored — those are
 personal. With graphify, the graph is ignored too. `--gitignore` keeps the generated files
 out of git altogether, and stays on for later runs.
@@ -196,7 +202,7 @@ is accepted and ignored, and a project that has those hooks loses them on its ne
 - **Slash commands** (where enabled): `/fill-agents` (fill `AGENTS.md` from the repo), `/pr-review`, `/deep-test`, `/security-audit` (no API key), `/progress-report`, `/repeatable-task`, `/report-html`, `/update-tools`, `/review-fresh`, `/verify-feature` (optional deeper pass). Codex uses `/prompts:<name>`.
 - **HTML reports/plans:** ask any report/plan command for HTML — or run `/report-html <topic|file>` — for a styled, self-contained `.html` (Catppuccin Mocha) under `docs/reports/`. The house style lives in `AGENTS.md` → Output formats.
 - **Options & conflict handling:** `./setup.sh --help`. A file of your own that collides with a kit file is asked about (`--on-conflict=prompt|backup|skip|overwrite`); `--yes` keeps it. `backup` copies yours to `*.adk-bak` first, once: with a backup already in place the file is kept.
-- **Update:** `~/.ai-dev-kit/update.sh .` (or `/update-tools`) — moves the OpenSpec CLI to the project's pinned version, updates the Superpowers and ponytail plugins in Claude Code, upgrades graphify and rebuilds the graph where enabled, cleans up what an older kit version left, and refreshes the kit's own files in the project. Yours are kept, and a kit file you removed stays removed. Add `--dry-run` to preview.
+- **Update:** `~/.ai-dev-kit/update.sh .` (or `/update-tools`) — moves the OpenSpec CLI to the project's pinned version, updates the Superpowers and ponytail plugins in Claude Code, upgrades graphify and rebuilds the graph where enabled, cleans up what an older kit version left (a retired file goes only while it is as the kit wrote it), and — where the project has the kit's manifest, on the machine that set it up — refreshes the kit's own files. Yours are kept, and a kit file you removed stays removed. Add `--dry-run` to preview.
 - **Uninstall:** `~/.ai-dev-kit/uninstall.sh .` (add `--dry-run` to preview) — removes the files the kit created and you did not change, puts back what it backed up, strips its blocks from `CLAUDE.md` and `.gitignore` and its keys from `.claude/settings.json`. A file you edited after the kit wrote it (a filled-in `AGENTS.md`, a roadmap with rows) stays, and so does everything under `openspec/`. `graphify-out/` stays unless you pass `--with-graphify`. It also removes the kit's Codex prompts from `~/.codex/prompts/`, which other projects share.
-- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 360 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
+- **Check the kit itself:** `for t in tests/*.sh; do bash "$t" || break; done` — about 380 checks, no network, every external CLI stubbed and `HOME` redirected (nothing real is installed or upgraded). Manual QA with real agents: [docs/test-plan.html](docs/test-plan.html).
 - **Docs:** [set up from zero, new project or existing, and the process lane by lane](docs/setup-from-zero.md) · [how each agent reads its config](docs/single-source-of-truth.md) · [design](docs/DESIGN.md) · [tool catalog](docs/related-tools.md) · [test plan](docs/test-plan.html).
