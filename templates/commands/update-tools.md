@@ -5,10 +5,12 @@ Update ai-dev-kit's installed tools. Target: **__ARG__** (default: the current r
    ```
    bash "$HOME/.ai-dev-kit/update.sh" __ARG__
    ```
-   It upgrades the OpenSpec CLI the way it was installed, refreshes the project's
-   OpenSpec skills (`openspec update`), updates the Superpowers and ponytail plugins
-   in Claude Code (`claude plugin update`), and removes anything a previous kit
-   version left behind (old MCP entries, retired delivery-process commands).
+   It moves the OpenSpec CLI to the version the kit pins (the one this project's CI
+   check installs, not the newest), updates the Superpowers and ponytail plugins in
+   Claude Code (`claude plugin update`), and removes anything a previous kit version
+   left behind (old MCP entries, retired commands and hooks). In a project the kit set
+   up it also brings the kit's own files up to date - guides, commands, the CI check,
+   the workflow in `CLAUDE.md` - and keeps every file I wrote or edited.
 <!-- adk:graphify -->
    It also upgrades graphify and rebuilds this project's graph.
 <!-- /adk:graphify -->
@@ -20,5 +22,6 @@ Update ai-dev-kit's installed tools. Target: **__ARG__** (default: the current r
    (`/plugins`); surface that if I use them.
 
 3. **Report** what was upgraded (with versions if the output shows them), what was
-   skipped (not installed or not enabled here), and any manual plugin step still
-   pending. Don't install anything the script didn't, and don't push.
+   skipped (not installed or not enabled here), which project files changed
+   (`git status --short`), and any manual plugin step still pending. Don't install
+   anything the script didn't, don't commit, and don't push.

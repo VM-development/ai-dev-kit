@@ -139,6 +139,8 @@ check "10 claude commands"                  "[ \$(ls '$T/.claude/commands' | wc 
 check "10 copilot prompts"                  "[ \$(ls '$T/.github/prompts' | wc -l) -eq 10 ]"
 check "10 codex prompts, marker-tagged"     "[ \$(grep -lx '<!-- ai-dev-kit:command -->' '$T'/.codex-home/prompts/*.md | wc -l) -eq 10 ]"
 check "no legacy command scaffolded"        "[ ! -f '$T/.claude/commands/prepare.md' ]"
+check "no command still follows the old flow" "! grep -rqE 'openspec-(propose|apply|archive)|APPROVED|verify-state|openspec update' '$T/.claude/commands' '$T/.github/prompts' '$T/.codex-home/prompts'"
+check "/verify-feature says it is optional" "grep -q 'optional' '$T/.claude/commands/verify-feature.md' && grep -q 'No lane' '$T/.claude/commands/verify-feature.md'"
 check "no unrendered setup tokens"          "! grep -rhoE '@@[A-Z_]+@@' '$T/AGENTS.md' '$T/.claude' '$T/.codex' '$T/.github' '$T/docs' '$T/openspec' | grep -vx '@@TOKENS@@'"
 check "CLAUDE.md imports AGENTS.md"         "[ \"\$(head -n1 '$T/CLAUDE.md')\" = '@AGENTS.md' ]"
 check "settings.json: ponytail is off unless you turn it on" "json '$T/.claude/settings.json' 'd[\"env\"][\"PONYTAIL_DEFAULT_MODE\"] == \"off\"'"

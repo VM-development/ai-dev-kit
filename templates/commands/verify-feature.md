@@ -1,6 +1,10 @@
 Verify implemented work: **__ARG__** — a branch or an `openspec/changes/<id>` change
 id; if empty, the current branch (`git diff main...HEAD` plus uncommitted changes).
 
+This is an optional deeper pass, thorough and expensive in tokens. No lane of the
+workflow requires it: each lane names its own checks and reviews. Run it when I ask, for
+a change that deserves a second look.
+
 Read `AGENTS.md` first — Standards (all subsections) and Real device / environment.
 If `openspec/changes/<id>/` exists for this work, its `specs/` + `tasks.md` are the
 acceptance criteria and that folder receives the outputs below; otherwise use
@@ -65,6 +69,7 @@ silent lenses are visible, and what was NOT covered (lens skipped and why).
    scenarios ran, at which layer), risks. Do NOT open a PR, do NOT push.
 
 Merge/PR mechanics stay with me (or Superpowers `finishing-a-development-branch`);
-for an OpenSpec change, archiving (`/openspec-archive-change`) also stays with me.
+for an OpenSpec change, archiving (`openspec archive <id> --yes`, on the branch before
+the PR) also stays with me.
 End with: verdict, lane summary table, and where verify.md + the commit message + PR
 description files are.
