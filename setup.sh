@@ -21,6 +21,7 @@ WANT_SUPERPOWERS_ARG="ask"          # ask | yes | no
 WANT_PONYTAIL=1                     # default methodology tool; --no-ponytail opts out
 WANT_OPENSPEC=1                     # default spec layer; --no-openspec opts out
 WANT_GRAPHIFY=""                    # optional extra; --with-graphify opts in
+NO_GRAPHIFY=""                      # --no-graphify: turn it off where an earlier run enabled it
 GITIGNORE_GENERATED=""
 NO_GITIGNORE=""
 ON_CONFLICT="prompt"            # prompt | backup | skip | overwrite
@@ -53,7 +54,9 @@ Options:
   --on-conflict=POLICY        When a file you already have collides: prompt | backup |
                               skip | overwrite (default: prompt; --yes treats it as backup)
   --with-graphify             Add graphify (code knowledge graph; Python/uv dependency,
-                              graph rebuild needed after code changes)
+                              graph rebuild needed after code changes). A project that
+                              already has it enabled keeps it without the flag.
+  --no-graphify               Turn graphify off for a project that enabled it earlier
   --with-hooks                Add Claude guardrail hooks (deny secrets/dangerous cmds)
   --with-process-hooks        Enforce the process (Claude): block prod edits while the
                               branch's OpenSpec change lacks APPROVED.md; refuse to
@@ -79,7 +82,7 @@ while [ $# -gt 0 ]; do
     --no-ponytail)        WANT_PONYTAIL="" ;;
     --no-openspec)        WANT_OPENSPEC="" ;;
     --with-graphify)      WANT_GRAPHIFY=1 ;;
-    --no-graphify)        WANT_GRAPHIFY="" ;;   # legacy spelling (was the old default-on opt-out)
+    --no-graphify)        WANT_GRAPHIFY=""; NO_GRAPHIFY=1 ;;
     --gitignore)          GITIGNORE_GENERATED=1 ;;
     --no-gitignore)       NO_GITIGNORE=1 ;;
     --on-conflict=*)      ON_CONFLICT="${1#*=}" ;;
@@ -109,7 +112,7 @@ done
 
 export ASSUME_YES QUIET DRY_RUN CLAUDE_MODEL CODEX_MODEL CODEX_REASONING \
        GITIGNORE_GENERATED ON_CONFLICT SUPERPOWERS_REPO SUPERPOWERS_MARKETPLACE \
-       WANT_GRAPHIFY WANT_HOOKS WANT_PROCESS_HOOKS WANT_PONYTAIL WANT_OPENSPEC
+       WANT_GRAPHIFY NO_GRAPHIFY WANT_HOOKS WANT_PROCESS_HOOKS WANT_PONYTAIL WANT_OPENSPEC
 
 case "$ON_CONFLICT" in
   prompt|backup|skip|overwrite) ;;
@@ -204,6 +207,7 @@ main() {
   [ -n "${EN_CODEX:-}" ]  && log_dim "Codex model:  $CODEX_MODEL (change with --codex-model=NAME)"
   decide_superpowers
   decide_gitignore
+  resolve_graphify              # a project that already uses graphify keeps it
   decide_extras
 
   if [ -n "${EN_CLAUDE:-}" ]; then
@@ -217,7 +221,7 @@ main() {
   fi
 
   if [ -n "${WANT_PONYTAIL:-}" ]; then
-    if is_dry; then log_info "[dry] install ponytail plugin (headless)"; else install_ponytail; fi
+    if is_dry; then log_info "[dry] install ponytail plugin"; else install_ponytail; fi
   fi
 
   if [ -n "${WANT_OPENSPEC:-}" ]; then

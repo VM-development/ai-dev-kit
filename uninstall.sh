@@ -6,7 +6,9 @@
 #   - Removes files the kit created (precisely, from .ai-dev-kit-manifest).
 #   - Strips legacy kit MCP entries (keeping your own) and guardrail-hook entries.
 #   - Removes the kit's managed .gitignore block (leaves your other entries).
-#   - Removes only the kit-created global Codex prompts (marker-checked); deletes graphify-out/.
+#   - Removes only the kit-created global Codex prompts (marker-checked). They are
+#     user-global, so other projects set up with the kit lose them too (re-run setup there).
+#   - Leaves graphify-out/ alone unless --with-graphify is given (or it is tracked in git).
 #   - Removes the OpenSpec skills the kit installed; openspec/ (YOUR specs) is never touched.
 #   - Optionally uninstalls Superpowers and graphify (global tools; off by default).
 #
@@ -33,7 +35,8 @@ Usage: ./uninstall.sh [TARGET_DIR] [options]
 
 Options:
   --with-superpowers    Also uninstall the Superpowers plugin (global, per tool)
-  --with-graphify       Also uninstall the graphify CLI + skill (global)
+  --with-graphify       Also uninstall the graphify CLI + skill (global) and delete
+                        this project's graphify-out/ (kept if it is tracked in git)
   -y, --yes             Don't ask for confirmation
   --dry-run             Print what would happen; change nothing
   --quiet               Reduce log output
@@ -105,7 +108,7 @@ remove_claude_md() {
   if [ -f "$bak" ] && head -n1 "$bak" 2>/dev/null | grep -qxF '@AGENTS.md'; then user_import=1; fi
   if [ -z "$user_import" ] && head -n1 "$f" | grep -qxF '@AGENTS.md'; then
     tmp="$(mktemp)"
-    awk 'NR==1 && $0=="@AGENTS.md"{drop=1; next} drop==1 && $0==""{drop=0; next} {drop=0; print}' "$f" > "$tmp" && mv "$tmp" "$f"
+    awk 'NR==1 && $0=="@AGENTS.md"{drop=1; next} drop==1 && $0==""{drop=0; next} {drop=0; print}' "$f" > "$tmp" && put_file "$tmp" "$f"
   fi
   if grep -q '[^[:space:]]' "$f" 2>/dev/null; then
     log_success "stripped ai-dev-kit from CLAUDE.md (your content kept)"
@@ -141,11 +144,17 @@ remove_project_files() {
   fi
 }
 
+# The graph may be one you built or chose to share, so it goes only when you ask for
+# graphify itself to go - and never when it is tracked in git.
 remove_graphify_out() {
   local d="$TARGET_DIR/graphify-out"
   [ -d "$d" ] || return 0
-  if [ -z "${HAVE_MANIFEST:-}" ]; then
-    log_warn "Left graphify-out/ (no manifest — not deleting a graph the kit may not have built)."
+  if [ -z "$WITH_GRAPHIFY" ]; then
+    log_dim "Left graphify-out/ (delete it yourself, or pass --with-graphify)."
+    return 0
+  fi
+  if git -C "$TARGET_DIR" ls-files --error-unmatch graphify-out >/dev/null 2>&1; then
+    log_warn "Left graphify-out/ - it is tracked in git."
     return 0
   fi
   if is_dry; then log_info "[dry] remove graphify-out/"; return 0; fi

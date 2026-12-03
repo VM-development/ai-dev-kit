@@ -27,7 +27,7 @@ two areas it probed hardest; findings without a `file:line` and a trigger don't 
 | 1 | Correctness (top-tier model) | bugs, logic errors, races, unhandled errors, edge cases, off-by-ones |
 | 2 | Security (top-tier) | injection, authz/authn gaps, secrets, unsafe input/output, deserialization, supply chain |
 | 3 | Standards (mid-tier) | violations of AGENTS.md Code/Commit/Review rules; also: every acceptance criterion mapped to code, unmet = blocker |
-| 4 | Over-engineering | `/ponytail-review` if the plugin is installed — it owns this dimension entirely; otherwise instruct the subagent: hunt ONLY slop, unneeded abstractions, deps where stdlib does it |
+| 4 | Over-engineering | `/ponytail-review` if the plugin is installed — its what-to-cut findings own this dimension (anything else it reports is extra evidence for the join); otherwise instruct the subagent: hunt ONLY slop, unneeded abstractions, deps where stdlib does it |
 | 5 | Hardware safety (top-tier; ONLY if AGENTS.md Real-device section is filled) | irreversible flash/EEPROM writes, GPIO/power/thermal limits, watchdog handling, unrecoverable OTA/update paths, missing calibration bounds |
 | 6 | Test coverage (mid-tier) | changed lines with no failing-test counterpart, untested error paths, weak assertions |
 | 7 | Performance (mid-tier) | hot-path allocations, N+1 queries, blocking I/O, quadratic scans introduced by the diff |

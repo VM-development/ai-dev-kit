@@ -128,11 +128,12 @@ on code blocks; styled code blocks plus callout/admonition boxes for notes and w
 
 <!-- adk:graphify -->
 ## Codebase knowledge graph (graphify)
-When a graph exists (`graphify-out/graph.json`):
+After changing code, run `graphify update .` — it keeps `graphify-out/graph.json` current
+and creates it the first time. When the graph exists:
 - "how does X work / what calls Y / trace this flow" → `graphify query "<question>"`
 - relationship between two things → `graphify path "<A>" "<B>"`
 - focus on one concept → `graphify explain "<concept>"`
-- Prefer these over broad grep/file dumps. After changing code, run `graphify update .`.
+- Prefer these over broad grep/file dumps.
 - Never commit `graphify-out/` (generated, gitignored).
 <!-- /adk:graphify -->
 

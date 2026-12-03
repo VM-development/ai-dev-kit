@@ -122,7 +122,7 @@ _write_command_claude() {
     printf -- '---\n\n'
     sed 's/__ARG__/$ARGUMENTS/g' "$body" | _filter_graphify
   } > "$tmp"
-  mv "$tmp" "$dest"
+  put_file "$tmp" "$dest"
   record_manifest "$rel"
 }
 
@@ -144,7 +144,7 @@ _write_command_codex() {
   # Match the exact marker line, so a user prompt that merely mentions the string in prose
   # is still treated as theirs and backed up.
   if [ -f "$dest" ] && ! grep -qxF '<!-- ai-dev-kit:command -->' "$dest" 2>/dev/null; then backup_once "$dest"; fi
-  mv "$tmp" "$dest"
+  put_file "$tmp" "$dest"
 }
 
 # Copilot: .github/prompts/<name>.prompt.md (IDE chat only; argument via ${input:arg})
@@ -159,7 +159,7 @@ _write_command_copilot() {
     printf -- '---\n\n'
     sed 's/__ARG__/${input:arg}/g' "$body" | _filter_graphify
   } > "$tmp"
-  mv "$tmp" "$dest"
+  put_file "$tmp" "$dest"
   record_manifest "$rel"
 }
 
@@ -182,18 +182,36 @@ scaffold_commands() {
   return 0
 }
 
-# Record kit choices later scripts need (update.sh reads GRAPHIFY; uninstall reads OPENSPEC).
-# KV lines, project-local, gitignored. Upgrade path: an existing graphify-out/ from an
-# older kit version counts as enabled rather than being dropped.
+# Decide graphify before anything is installed or rendered. A project that enabled it
+# earlier keeps it, flag or no flag: its config says so, it already has a graph, or - in
+# a teammate's fresh clone, where neither exists - the committed kit block in .gitignore
+# ignores graphify-out/. --no-graphify (NO_GRAPHIFY) turns it off explicitly.
+resolve_graphify() {
+  [ -z "${WANT_GRAPHIFY:-}" ] || return 0
+  [ -z "${NO_GRAPHIFY:-}" ] || return 0
+  if grep -qx 'GRAPHIFY=1' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null \
+     || [ -f "$TARGET_DIR/graphify-out/graph.json" ] \
+     || awk '/^# >>> ai-dev-kit:gitignore >>>/{b=1; next} /^# <<< ai-dev-kit:gitignore <<</{b=0}
+             b && $0=="graphify-out/"{found=1} END{exit !found}' "$TARGET_DIR/.gitignore" 2>/dev/null; then
+    WANT_GRAPHIFY=1; export WANT_GRAPHIFY
+    log_dim "graphify is already enabled for this project - keeping it (--no-graphify turns it off)."
+  fi
+  return 0
+}
+
+# Record kit choices later scripts need, as KV lines (project-local, gitignored).
+#   GRAPHIFY=1  graphify is enabled here (update.sh upgrades it and rebuilds the graph).
+#   OPENSPEC=1  the kit's `openspec init` put the OpenSpec skills here, so uninstall
+#               removes them. Not set for a project that already had them - its own, or
+#               a teammate's clone of committed ones. Sticky: a later run where init
+#               didn't happen (offline, --no-openspec) must not forget it.
 config_step() {
   local cfg="$TARGET_DIR/.ai-dev-kit-config"
-  if [ -z "${WANT_GRAPHIFY:-}" ] && [ -f "$TARGET_DIR/graphify-out/graph.json" ]; then
-    WANT_GRAPHIFY=1; export WANT_GRAPHIFY
-    log_dim "Existing graphify-out/ found - keeping graphify enabled for this project."
-  fi
+  local owned="${ADK_OPENSPEC_OWNED:-}"
+  if [ -z "$owned" ] && grep -qx 'OPENSPEC=1' "$cfg" 2>/dev/null; then owned=1; fi
   {
     echo "GRAPHIFY=${WANT_GRAPHIFY:+1}"
-    echo "OPENSPEC=${ADK_OPENSPEC_DONE:+1}"
+    echo "OPENSPEC=${owned:+1}"
   } > "$cfg"
   return 0
 }
@@ -289,11 +307,56 @@ scaffold_openspec_ci() {
   return 0
 }
 
+# Refresh only the "model" key of a settings.json the kit created on an earlier run.
+# Everything added to it since - hooks, permissions, plugins - is kept. Without python3,
+# or if the file no longer parses, it is left exactly as it is.
+_refresh_claude_model() {
+  has_cmd python3 || return 0
+  python3 -c '
+import json, sys
+path, model = sys.argv[1], sys.argv[2]
+try:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+except (OSError, ValueError):
+    sys.exit(0)
+if not isinstance(data, dict) or data.get("model") == model:
+    sys.exit(0)
+data["model"] = model
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+    f.write("\n")
+' "$1" "$CLAUDE_MODEL" || true
+  return 0
+}
+
+# Refresh only the two values the kit manages in a config.toml it created on an earlier
+# run; MCP servers and anything else added since are kept.
+_refresh_codex_model() {
+  local f="$1" tmp m r
+  m="$(printf '%s' "$CODEX_MODEL" | sed -e 's/[\\&|]/\\&/g')"
+  r="$(printf '%s' "$CODEX_REASONING" | sed -e 's/[\\&|]/\\&/g')"
+  tmp="$(mktemp)"
+  if sed -e "s|^\\(model = \\)\"[^\"]*\"|\\1\"$m\"|" \
+         -e "s|^\\(model_reasoning_effort = \\)\"[^\"]*\"|\\1\"$r\"|" "$f" > "$tmp"; then
+    put_file "$tmp" "$f"
+  else
+    rm -f "$tmp"
+  fi
+  return 0
+}
+
 # Ensure CLAUDE.md exists with `@AGENTS.md` as its first line, then a managed notes
 # block. Merge (non-destructive): a pre-existing user file is backed up once, then the
 # import is prepended and our notes block is upserted below it.
 ensure_claude_md() {
   local f="$1"
+  # A symlink to AGENTS.md is the documented alternative to the import. Writing our
+  # block "into CLAUDE.md" would then land in AGENTS.md itself, so leave it be.
+  if [ -L "$f" ]; then
+    log_info "CLAUDE.md is a symlink - left as it is."
+    return 0
+  fi
   # Snapshot a genuine pre-existing (non-kit) CLAUDE.md once — even if it already
   # starts with @AGENTS.md — so uninstall restores it instead of deleting it.
   if [ -f "$f" ] && ! _kit_owns "CLAUDE.md"; then backup_once "$f"; fi
@@ -303,7 +366,7 @@ ensure_claude_md() {
     local tmp; tmp="$(mktemp)"
     printf '@AGENTS.md\n\n' > "$tmp"
     cat "$f" >> "$tmp"
-    mv "$tmp" "$f"
+    put_file "$tmp" "$f"
   fi
   _filter_graphify < "$ADK_ROOT/templates/claude/CLAUDE.notes.md.tmpl" \
     | upsert_block "$f" "claude-notes" "<!--" "-->"
@@ -319,6 +382,7 @@ scaffold_project() {
   export PROJECT_NAME ADK_DATE ON_CONFLICT
 
   _load_prior_manifest
+  resolve_graphify
   # Build the manifest in a temp file; it's moved into place only after a clean run
   # (step 7), so a mid-run abort leaves no partial manifest for uninstall to trust.
   # The temp is cleaned on any exit (success path empties ADK_MANIFEST first).
@@ -330,19 +394,24 @@ scaffold_project() {
     render_template "$KIT/templates/AGENTS.md.tmpl" "$TARGET_DIR/AGENTS.md"
     # Strip (or unwrap) the graphify-conditional section of the rendered file.
     local agents_tmp; agents_tmp="$(mktemp)"
-    _filter_graphify < "$TARGET_DIR/AGENTS.md" > "$agents_tmp" && mv "$agents_tmp" "$TARGET_DIR/AGENTS.md"
+    _filter_graphify < "$TARGET_DIR/AGENTS.md" > "$agents_tmp" && put_file "$agents_tmp" "$TARGET_DIR/AGENTS.md"
     record_manifest "AGENTS.md"
     log_success "AGENTS.md created - fill in the {{...}} placeholders (incl. the Standards section)."
   else
     log_info "AGENTS.md already exists - left untouched (it is your source of truth)."
-    _kit_owns "AGENTS.md" && record_manifest "AGENTS.md"   # keep ownership across re-runs
+    _kit_owns "AGENTS.md" && record_manifest "AGENTS.md"   # same manifest position on every run
   fi
 
-  # 2. Claude Code
+  # 2. Claude Code. A settings.json from an earlier run is refreshed in place, not
+  #    re-rendered: hooks and permissions live in the same file.
   if [ -n "${EN_CLAUDE:-}" ]; then
-    if should_write "$TARGET_DIR/.claude/settings.json" ".claude/settings.json"; then
-      render_template "$KIT/templates/claude/settings.json.tmpl" "$TARGET_DIR/.claude/settings.json"
-      record_manifest ".claude/settings.json"
+    local cs=".claude/settings.json"
+    if [ -f "$TARGET_DIR/$cs" ] && _kit_owns "$cs"; then
+      _refresh_claude_model "$TARGET_DIR/$cs"
+      record_manifest "$cs"
+    elif should_write "$TARGET_DIR/$cs" "$cs"; then
+      render_template "$KIT/templates/claude/settings.json.tmpl" "$TARGET_DIR/$cs"
+      record_manifest "$cs"
     fi
     ensure_claude_md "$TARGET_DIR/CLAUDE.md"
     log_success "Claude Code -> CLAUDE.md (@AGENTS.md import) + .claude/settings.json (model=$CLAUDE_MODEL)"
@@ -350,9 +419,13 @@ scaffold_project() {
 
   # 3. Codex
   if [ -n "${EN_CODEX:-}" ]; then
-    if should_write "$TARGET_DIR/.codex/config.toml" ".codex/config.toml"; then
-      render_template "$KIT/templates/codex/config.toml.tmpl" "$TARGET_DIR/.codex/config.toml"
-      record_manifest ".codex/config.toml"
+    local cc=".codex/config.toml"
+    if [ -f "$TARGET_DIR/$cc" ] && _kit_owns "$cc"; then
+      _refresh_codex_model "$TARGET_DIR/$cc"
+      record_manifest "$cc"
+    elif should_write "$TARGET_DIR/$cc" "$cc"; then
+      render_template "$KIT/templates/codex/config.toml.tmpl" "$TARGET_DIR/$cc"
+      record_manifest "$cc"
     fi
     log_success "Codex -> .codex/config.toml (model=$CODEX_MODEL). Reads AGENTS.md natively."
   fi
@@ -363,9 +436,14 @@ scaffold_project() {
       render_template "$KIT/templates/copilot/copilot-instructions.md.tmpl" "$TARGET_DIR/.github/copilot-instructions.md"
       record_manifest ".github/copilot-instructions.md"
     fi
-    if should_write "$TARGET_DIR/.github/workflows/copilot-setup-steps.yml" ".github/workflows/copilot-setup-steps.yml"; then
-      render_template "$KIT/templates/copilot/copilot-setup-steps.yml.tmpl" "$TARGET_DIR/.github/workflows/copilot-setup-steps.yml"
-      record_manifest ".github/workflows/copilot-setup-steps.yml"
+    # The setup-steps workflow is yours to edit (its TODO is your toolchain), so one
+    # from an earlier run is never re-rendered.
+    local css=".github/workflows/copilot-setup-steps.yml"
+    if [ -f "$TARGET_DIR/$css" ] && _kit_owns "$css"; then
+      record_manifest "$css"
+    elif should_write "$TARGET_DIR/$css" "$css"; then
+      render_template "$KIT/templates/copilot/copilot-setup-steps.yml.tmpl" "$TARGET_DIR/$css"
+      record_manifest "$css"
     fi
     log_success "Copilot -> .github/copilot-instructions.md + workflows/copilot-setup-steps.yml"
   fi
@@ -378,6 +456,14 @@ scaffold_project() {
 
   # 6. Optional Claude hooks, gated by WANT_* flags
   scaffold_extras
+
+  # 6b. Keep ownership of files an earlier run created and this run didn't rewrite (an
+  #     extra that wasn't re-requested, an agent that was dropped, an `openspec init`
+  #     that failed this time) - otherwise uninstall could no longer find them.
+  local prior_rel
+  while IFS= read -r prior_rel; do
+    if [ -n "$prior_rel" ] && [ -e "$TARGET_DIR/$prior_rel" ]; then record_manifest "$prior_rel"; fi
+  done <<< "$_PRIOR_MANIFEST"
 
   # 7. .gitignore (managed block; honors --gitignore local mode) + kit config
   config_step

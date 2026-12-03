@@ -13,6 +13,9 @@ the routing rules live in `AGENTS.md` → Development workflow.
 
 ## 1. Propose (OpenSpec)
 
+Not sure yet what to build? Start with `/openspec-explore` — it reads the code and
+weighs options with you before anything is written. Then:
+
 ```text
 /openspec-propose "user can reset password by email"     (Codex: $openspec-propose)
 ```
