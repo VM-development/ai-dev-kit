@@ -459,10 +459,13 @@ scaffold_docs() {
 #   4. the branch a repository without commits starts on, or the only branch it has
 #   5. main - when nothing above tells, a wrong guess must at least be a stable one
 _default_branch() {
-  local b
-  b="$(sed -n 's/^ *branches: *\["\{0,1\}\([^]"]*\)"\{0,1\}\].*/\1/p' \
-         "$TARGET_DIR/.github/workflows/openspec-validate.yml" 2>/dev/null | head -n1 || true)"
-  if [ -n "$b" ]; then echo "$b"; return 0; fi
+  local b wf="$TARGET_DIR/.github/workflows/openspec-validate.yml"
+  # (An older kit's check is no witness: that kit wrote "main" into every project.)
+  if [ -f "$wf" ] && ! grep -qxF "sum $(file_sum "$wf") .github/workflows/openspec-validate.yml" \
+       "$ADK_ROOT/lib/legacy-sums.txt" 2>/dev/null; then
+    b="$(sed -n 's/^ *branches: *\["\{0,1\}\([^]"]*\)"\{0,1\}\].*/\1/p' "$wf" 2>/dev/null | head -n1 || true)"
+    if [ -n "$b" ]; then echo "$b"; return 0; fi
+  fi
   if b="$(git -C "$TARGET_DIR" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"; then
     echo "${b#origin/}"; return 0
   fi

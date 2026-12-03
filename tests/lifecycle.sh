@@ -800,6 +800,10 @@ check "... unless you added to the kit's copy: then both stay, minus the kit's k
 TLd="$(newdir)"; legacy "$TLd"; rm -f "$TLd/.ai-dev-kit-config"; printf '{"mine":true}\n' > "$TLd/.claude/settings.json.adk-bak"
 uninstall "$TLd" --yes                           # ... from a kit so old that it kept no config file
 check "a project without a config file uninstalls all the same" "[ \"\$(cat '$TLd/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$TLd/.claude/commands' ]"
+TLm="$(newdir)"; git -C "$TLm" init -q -b master; commit "$TLm"                 # ... in a repository whose default branch is master
+git -C "$TLm" update-ref refs/remotes/origin/master HEAD; git -C "$TLm" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master
+legacy "$TLm"; upgrade "$TLm"
+check "upgrade: the older kit's hard-coded main is not taken for the default branch" "pushes_to '$TLm' master"
 TLc="$(newdir)"; legacy "$TLc"; upgrade "$TLc"; uninstall "$TLc" --yes
 check "an upgraded project: the model the older kit pinned goes with its settings.json" "[ ! -e '$TLc/.claude/settings.json' ]"
 TL4="$(newdir)"; legacy "$TL4"                  # ... upgraded by update.sh instead of a setup run
