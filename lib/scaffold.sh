@@ -22,10 +22,12 @@ _PRIOR_MANIFEST=""   # the manifest of the last run
 _PRIOR_SUMS=""       # its "sum <cksum> <path>" lines
 _WROTE=""            # paths written in this run, one per line
 _YOURS=""            # paths the kit created and found changed in this run: kept as yours
+_KIT_CLAUDE_MODEL="" # the model the kit pinned in .claude/settings.json, if it pinned one
 _load_prior_manifest() {
   local m="$TARGET_DIR/.ai-dev-kit-manifest"
   if [ -f "$m" ]; then _PRIOR_MANIFEST="$(cat "$m")"; else _PRIOR_MANIFEST=""; fi
   _PRIOR_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
+  _KIT_CLAUDE_MODEL="$(sed -n 's/^CLAUDE_MODEL=//p' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null | head -n1 || true)"
   _WROTE=""; _YOURS=""
 }
 
@@ -79,6 +81,12 @@ should_write() {
     [ "$policy" = prompt ] && policy=skip       # not asked again on every run
   fi
   [ "$policy" = prompt ] && [ -n "${ASSUME_YES:-}" ] && policy=skip
+  # A backup is made once and never overwritten: with one in place there is nowhere to
+  # put this copy, so it is kept rather than replaced.
+  if [ -e "$abs.adk-bak" ] && { [ "$policy" = backup ] || [ "$policy" = prompt ]; }; then
+    log_warn "$rel exists ($whose) and $rel.adk-bak already holds an earlier copy - kept. Move that backup away, or use --on-conflict=overwrite."
+    return 1
+  fi
   case "$policy" in
     overwrite) log_warn "$rel exists ($whose) - overwriting, no backup."; return 0 ;;
     skip)      log_info "$rel exists ($whose) - kept."; return 1 ;;
@@ -256,6 +264,8 @@ resolve_local_mode() {
 #               uninstall removes them. This version installs no skills and never sets
 #               it; it only carries the line forward.
 #   AGENTS=...  the agents this project was set up for (update.sh scaffolds for the same).
+#   CLAUDE_MODEL=...  the model the kit pinned in .claude/settings.json, if any: the one
+#               uninstall takes out. A model you set yourself is not recorded and stays.
 #   sum <cksum> <path>  a file in the manifest, as the kit last wrote it. One written in
 #               this run gets a fresh checksum; one that was kept carries its old line,
 #               so a file you changed keeps counting as changed. A file from an older
@@ -268,6 +278,7 @@ config_step() {
     echo "GRAPHIFY=${WANT_GRAPHIFY:+1}"
     echo "OPENSPEC=${owned:+1}"
     echo "AGENTS=${ADK_AGENTS:-}"
+    echo "CLAUDE_MODEL=$_KIT_CLAUDE_MODEL"
     while IFS= read -r rel; do
       [ -f "$TARGET_DIR/$rel" ] || continue
       case $'\n'"$_WROTE"$'\n' in
@@ -569,6 +580,16 @@ scaffold_project() {
       record_manifest "$cs"; cs_owned=1
     elif _kit_owns "$cs"; then
       keep_manifest "$cs"; cs_owned=1
+    fi
+    # Which model is the kit's, so that uninstall takes out that one and no other: the
+    # one --claude-model names now, else the one recorded earlier, else - in a file that
+    # an older kit created, which always pinned one - the one the file holds.
+    if [ -n "${CLAUDE_MODEL:-}" ]; then
+      _KIT_CLAUDE_MODEL="$CLAUDE_MODEL"
+    elif [ -z "$_KIT_CLAUDE_MODEL" ] && _kit_owns "$cs" && has_cmd python3 \
+         && ! grep -q '^AGENTS=' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null; then
+      _KIT_CLAUDE_MODEL="$(python3 -c 'import json, sys
+print(json.load(open(sys.argv[1])).get("model") or "")' "$TARGET_DIR/$cs" 2>/dev/null || true)"
     fi
     _merge_claude_settings "$TARGET_DIR/$cs" "$cs_owned"
     ensure_claude_md "$TARGET_DIR/CLAUDE.md"

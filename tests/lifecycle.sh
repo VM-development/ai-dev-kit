@@ -241,6 +241,11 @@ scaffold "$TE"
 check "... and is still kept on the run after" "grep -q 'our team rule' '$TE/docs/guides/test-a-feature.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md'"
 ON_CONFLICT=backup scaffold "$TE"
 check "--on-conflict=backup takes the kit's version back, with a backup" "! grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md.adk-bak'"
+echo 'a second edit' >> "$TE/.claude/commands/review-fresh.md"
+ON_CONFLICT=backup scaffold "$TE"
+check "a backup is never overwritten: with one in place the file is kept" "grep -q 'a second edit' '$TE/.claude/commands/review-fresh.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md.adk-bak' && ! grep -q 'a second edit' '$TE/.claude/commands/review-fresh.md.adk-bak'"
+ON_CONFLICT=overwrite scaffold "$TE"
+check "--on-conflict=overwrite replaces it, and says there is no backup" "! grep -q 'a second edit' '$TE/.claude/commands/review-fresh.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md.adk-bak'"
 rm -f "$TE/.claude/commands/review-fresh.md.adk-bak"; echo 'our team rule' >> "$TE/.claude/commands/review-fresh.md"
 uninstall "$TE" --yes
 check "uninstall keeps the files you edited" "grep -q 'our team rule' '$TE/docs/guides/test-a-feature.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md' && grep -q 'our project overview' '$TE/AGENTS.md'"
@@ -482,6 +487,29 @@ scaffold "$T9e"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["added_later"]=1; json.dump(d,open(p,"w"))' "$T9e/.claude/settings.json"
 uninstall "$T9e" --yes
 check "what you add after setup survives uninstall" "json '$T9e/.claude/settings.json' 'd == {\"mine\": True, \"added_later\": 1}' && [ ! -e '$T9e/.claude/settings.json.adk-bak' ]"
+addkey()    { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d[sys.argv[2]]=json.loads(sys.argv[3]); json.dump(d,open(p,"w"),indent=2)' "$@"; }
+T9k="$(newdir)"; mkdir -p "$T9k/.claude"; printf '{"mine":true}\n' > "$T9k/.claude/settings.json"
+scaffold "$T9k"; addkey "$T9k/.claude/settings.json" model '"my-own-model"'
+uninstall "$T9k" --yes
+check "a model you set yourself after setup is not the kit's to remove" "json '$T9k/.claude/settings.json' 'd == {\"mine\": True, \"model\": \"my-own-model\"}'"
+T9l="$(newdir)"; scaffold "$T9l"; addkey "$T9l/.claude/settings.json" model '"my-own-model"'
+uninstall "$T9l" --yes
+check "... nor is a settings.json the kit created, once it holds your model" "json '$T9l/.claude/settings.json' 'd[\"model\"] == \"my-own-model\" and \"env\" not in d'"
+T9p="$(newdir)"; mkdir -p "$T9p/.claude"; printf '{"mine":true}\n' > "$T9p/.claude/settings.json"
+CLAUDE_MODEL=pinned-by-flag scaffold "$T9p"
+check "--claude-model is merged into your settings.json too" "json '$T9p/.claude/settings.json' 'd == {\"mine\": True, \"env\": {\"PONYTAIL_DEFAULT_MODE\": \"off\"}, \"model\": \"pinned-by-flag\"}'"
+scaffold "$T9p"; uninstall "$T9p" --yes
+check "... and uninstall takes the pinned model out with the rest" "[ \"\$(cat '$T9p/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$T9p/.claude/settings.json.adk-bak' ]"
+T9q="$(newdir)"; CLAUDE_MODEL=pinned-by-flag scaffold "$T9q"; uninstall "$T9q" --yes
+check "a settings.json the kit created, with the model it pinned, is removed" "[ ! -e '$T9q/.claude' ]"
+T9d="$(newdir)"; mkdir -p "$T9d/.claude"; printf '{"mine":true}\n' > "$T9d/.claude/settings.json"
+scaffold "$T9d"; rm -f "$T9d/.claude/settings.json"            # you deleted the merged file
+uninstall "$T9d" --yes
+check "a deleted settings.json: your original comes back, no backup is left" "[ \"\$(cat '$T9d/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$T9d/.claude/settings.json.adk-bak' ]"
+T9x="$(newdir)"; mkdir -p "$T9x/.claude"; printf '{"mine":true}\n' > "$T9x/.claude/settings.json"
+scaffold "$T9x"; printf '{ broken\n' > "$T9x/.claude/settings.json"
+uninstall "$T9x" --yes
+check "a settings.json that no longer parses is left, with its backup" "[ \"\$(cat '$T9x/.claude/settings.json')\" = '{ broken' ] && [ \"\$(cat '$T9x/.claude/settings.json.adk-bak')\" = '{\"mine\":true}' ]"
 T9m="$(newdir)"; mkdir -p "$T9m/.claude"; printf '{ this is not json\n' > "$T9m/.claude/settings.json"
 scaffold "$T9m"
 check "an unparsable settings.json is left alone" "[ \"\$(cat '$T9m/.claude/settings.json')\" = '{ this is not json' ]"
@@ -689,6 +717,18 @@ TL9="$(newdir)"; legacy "$TL9"; echo '# filled in' >> "$TL9/AGENTS.md"   # ... u
 uninstall "$TL9" --yes
 check "uninstalling an older kit's project: its untouched files go" "[ ! -e '$TL9/.claude/commands' ] && [ ! -e '$TL9/.github/prompts' ] && [ ! -e '$TL9/docs/guides' ] && [ ! -e '$TL9/.claude/hooks' ] && [ ! -e '$TL9/.claude/settings.json' ]"
 check "... and the AGENTS.md you filled in stays" "grep -q 'filled in' '$TL9/AGENTS.md'"
+TLa="$(newdir)"; legacy "$TLa"; printf '{"mine":true}\n' > "$TLa/.claude/settings.json.adk-bak"   # ... whose settings.json that kit had replaced
+uninstall "$TLa" --yes
+check "an older kit's replaced settings.json: your original is put back" "[ \"\$(cat '$TLa/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$TLa/.claude/settings.json.adk-bak' ]"
+TLb="$(newdir)"; legacy "$TLb"; printf '{"mine":true}\n' > "$TLb/.claude/settings.json.adk-bak"
+addkey "$TLb/.claude/settings.json" permissions '{"allow": ["Bash(ls:*)"]}'      # ... and you added to the kit's copy since
+upgrade "$TLb"; uninstall "$TLb" --yes
+check "... unless you added to the kit's copy: then both stay, minus the kit's keys" "json '$TLb/.claude/settings.json' 'd == {\"\$schema\": d[\"\$schema\"], \"permissions\": {\"allow\": [\"Bash(ls:*)\"]}}' && [ \"\$(cat '$TLb/.claude/settings.json.adk-bak')\" = '{\"mine\":true}' ]"
+TLd="$(newdir)"; legacy "$TLd"; rm -f "$TLd/.ai-dev-kit-config"; printf '{"mine":true}\n' > "$TLd/.claude/settings.json.adk-bak"
+uninstall "$TLd" --yes                           # ... from a kit so old that it kept no config file
+check "a project without a config file uninstalls all the same" "[ \"\$(cat '$TLd/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$TLd/.claude/commands' ]"
+TLc="$(newdir)"; legacy "$TLc"; upgrade "$TLc"; uninstall "$TLc" --yes
+check "an upgraded project: the model the older kit pinned goes with its settings.json" "[ ! -e '$TLc/.claude/settings.json' ]"
 TL4="$(newdir)"; legacy "$TL4"                  # ... upgraded by update.sh instead of a setup run
 update "$TL4" --yes
 check "update.sh: the same refresh, for all three agents" "refreshed '$TL4'"

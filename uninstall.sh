@@ -222,16 +222,28 @@ remove_hooks() {
 # (and a model, on request) to a file that may hold your own keys. Take those out again
 # and keep everything else; a file that then equals its backup gets the backup's bytes.
 remove_claude_settings() {
-  local rel=".claude/settings.json" owned=""
-  [ -f "$TARGET_DIR/$rel" ] || return 0
+  local rel=".claude/settings.json" cfg="$TARGET_DIR/.ai-dev-kit-config" owned="" kit_model result
+  [ -e "$TARGET_DIR/$rel" ] || [ -e "$TARGET_DIR/$rel.adk-bak" ] || return 0
   has_cmd python3 || return 0            # without it, the manifest rule in remove_managed applies
   if grep -qxF "$rel" "$TARGET_DIR/.ai-dev-kit-manifest" 2>/dev/null; then owned=1; fi
   if [ -z "$owned" ] && [ ! -e "$TARGET_DIR/$rel.adk-bak" ]; then return 0; fi   # never changed by the kit
   if is_dry; then log_info "[dry] take ai-dev-kit's keys out of $rel"; return 0; fi
-  # shellcheck disable=SC2086
-  python3 "$ADK_ROOT/lib/settings_merge.py" remove "$TARGET_DIR/$rel" ${owned:+--owned} || true
-  if [ -e "$TARGET_DIR/$rel" ]; then log_success "took ai-dev-kit's keys out of $rel (yours kept)"
-  else log_success "removed $rel"; fi
+  # Which model is the kit's: the one setup recorded. A project that only an older kit
+  # touched has no record (no AGENTS= line either): that kit always pinned one.
+  kit_model="$(sed -n 's/^CLAUDE_MODEL=//p' "$cfg" 2>/dev/null | head -n1 || true)"
+  set -- remove "$TARGET_DIR/$rel"
+  [ -n "$owned" ] && set -- "$@" --owned
+  if [ -n "$kit_model" ]; then set -- "$@" --model "$kit_model"
+  elif ! grep -q '^AGENTS=' "$cfg" 2>/dev/null; then set -- "$@" --any-model
+  fi
+  result="$(python3 "$ADK_ROOT/lib/settings_merge.py" "$@" || true)"
+  case "$result" in
+    restored)   log_success "restored $rel (your file, as it was before ai-dev-kit)" ;;
+    removed)    log_success "removed $rel" ;;
+    kept)       log_success "took ai-dev-kit's keys out of $rel (yours kept)" ;;
+    kept-both)  log_warn "took ai-dev-kit's keys out of $rel and kept what you added since; your original is still in $rel.adk-bak" ;;
+    unparsable) log_warn "$rel is not valid JSON - left as it is, with any backup beside it" ;;
+  esac
 }
 
 # Remove the MCP server entries the kit added, from .ai-dev-kit-mcp ledger:
