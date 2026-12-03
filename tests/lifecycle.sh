@@ -331,6 +331,26 @@ check "copilot setup steps install the same version" "grep -q 'OPENSPEC_VERSION=
 T5g="$(newdir)"; git -C "$T5g" init -q -b trunk
 OSPEC=1 scaffold "$T5g"
 check "CI check: the project's own default branch" "grep -q 'branches: \\[\"trunk\"\\]' '$T5g/.github/workflows/openspec-validate.yml'"
+# The push branch is the repository's default, never the branch that happens to be checked out.
+commit()    { git -C "$1" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m c; }
+pushes_to() { grep -q "branches: \\[\"$2\"\\]" "$1/.github/workflows/openspec-validate.yml"; }
+commit "$T5g"; git -C "$T5g" switch -q -c feat/later; OSPEC=1 scaffold "$T5g"
+check "CI check: unchanged when a later run happens on another branch" "pushes_to '$T5g' trunk"
+git -C "$T5g" switch -q --detach; OSPEC=1 scaffold "$T5g"
+check "CI check: ... or with a detached HEAD" "pushes_to '$T5g' trunk"
+T5h="$(newdir)"; git -C "$T5h" init -q -b main; commit "$T5h"; git -C "$T5h" switch -q -c chore/ai-dev-kit
+OSPEC=1 scaffold "$T5h"
+check "CI check: main, though setup ran on a branch" "pushes_to '$T5h' main"
+T5i="$(newdir)"; git -C "$T5i" init -q -b work; commit "$T5i"
+git -C "$T5i" update-ref refs/remotes/origin/release HEAD; git -C "$T5i" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/release
+OSPEC=1 scaffold "$T5i"
+check "CI check: the remote's default branch when git knows it" "pushes_to '$T5i' release"
+T5j="$(newdir)"; git -C "$T5j" init -q -b develop; commit "$T5j"
+OSPEC=1 scaffold "$T5j"
+check "CI check: the only branch a repository has" "pushes_to '$T5j' develop"
+T5k="$(newdir)"; git -C "$T5k" init -q -b develop; commit "$T5k"; git -C "$T5k" switch -q -c feat/x
+OSPEC=1 scaffold "$T5k"
+check "CI check: no way to tell: main, not the feature branch" "pushes_to '$T5k' main"
 
 T5c="$(newdir)"; : > "$CALLS"
 STUB_OPENSPEC_VERSION=1.0.0 OSPEC=1 scaffold "$T5c"
@@ -663,6 +683,18 @@ T17="$(newdir)"; : > "$CALLS"
 if STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --no-ponytail --openspec-version=v3.2.1; then
   ok "--openspec-version exits 0"; else fail "--openspec-version exits 0"; fi
 check "--openspec-version: installed and pinned in CI" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17/.github/workflows/openspec-validate.yml'"
+W17="$T17/.github/workflows/openspec-validate.yml"; : > "$CALLS"
+STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --no-ponytail || fail "setup after --openspec-version exits 0"
+check "the project's OpenSpec version sticks on a run without the flag" "grep -q '^==> OpenSpec 3.2.1 ' '$LOG' && grep -q '@fission-ai/openspec@3.2.1\$' '$W17' && ! called 'installer OPENSPEC_VERSION=$PIN'"
+check "... and the copy already in ~/.local/bin is not downloaded again" "! called 'installer'"
+: > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 update "$T17" --yes
+check "... and on update.sh"                "grep -q '@fission-ai/openspec@3.2.1\$' '$W17' && ! called 'installer OPENSPEC_VERSION=$PIN' && grep -q 'OpenSpec 3.2.1' '$LOG'"
+check "update.sh: another copy first on your PATH is reported, not hidden" "grep -q 'comes first on your PATH' '$LOG' && ! grep -q 'is at the pinned version' '$LOG'"
+T17c="$(newdir)"; cp -R "$T17/." "$T17c/"; find "$T17c" -name '.ai-dev-kit-*' -delete; rm -rf "$T17c/.home"   # a teammate's clone
+: > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 setup "$T17c" --agents=claude --no-superpowers --no-ponytail || fail "teammate setup exits 0"
+check "a teammate gets the version the committed CI check names" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17c/.github/workflows/openspec-validate.yml'"
+: > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 setup "$T17c" --agents=claude --no-superpowers --no-ponytail --openspec-version=4.0.0 || fail "setup --openspec-version on a clone exits 0"
+check "an explicit --openspec-version still wins (and the CI check there is theirs: kept)" "called 'installer OPENSPEC_VERSION=4.0.0' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17c/.github/workflows/openspec-validate.yml'"
 if setup "$T17" --agents=claude --openspec-version='2.1.0;id' 2>/dev/null; then fail "a malformed --openspec-version is refused"; else ok "a malformed --openspec-version is refused"; fi
 if bash "$KIT/setup.sh" --help | grep -A1 -- '--openspec-version=' | grep -q "default: $PIN;"; then ok "--help names the pinned default"; else fail "--help names the pinned default"; fi
 

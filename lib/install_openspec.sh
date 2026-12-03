@@ -5,7 +5,8 @@
 # pin moves:
 #   - One version everywhere. ADK_OPENSPEC_VERSION is what this machine gets and what the
 #     project's CI check installs (templates/github/openspec-validate.yml.tmpl), so a spec
-#     cannot pass locally and fail in CI. Override: --openspec-version=X or the variable.
+#     cannot pass locally and fail in CI. A project keeps the version its CI check
+#     already names; --openspec-version=X or the variable sets another.
 #   - The standalone installer (https://openspec.dev/cli/install.sh) takes
 #     OPENSPEC_VERSION, verifies a checksum and puts one file in ~/.local/bin: no Node.
 #     The npm package @fission-ai/openspec@X is the fallback; 2.1.0 needs Node >= 22.20.
@@ -19,11 +20,26 @@
 [ -n "${_ADK_INSTALL_OPENSPEC_SOURCED:-}" ] && return 0
 _ADK_INSTALL_OPENSPEC_SOURCED=1
 
-: "${ADK_OPENSPEC_VERSION:=2.1.0}"   # the one place the version is set
-export ADK_OPENSPEC_VERSION
+ADK_OPENSPEC_EXPLICIT="${ADK_OPENSPEC_VERSION:+1}"   # you named a version (variable or flag)
+: "${ADK_OPENSPEC_VERSION:=2.1.0}"                    # the one place the default is set
+export ADK_OPENSPEC_VERSION ADK_OPENSPEC_EXPLICIT
 
 ADK_OPENSPEC_DONE=""     # init succeeded in this run (-> scaffold the CI check)
 ADK_OPENSPEC_FRESH=""    # ...and it created openspec/config.yaml (-> the kit writes its own)
+
+# A project that already has the CI check keeps the version it names there, unless you
+# named one yourself: neither the kit's default nor a teammate's run may move it.
+openspec_use_project_version() {
+  [ -z "${ADK_OPENSPEC_EXPLICIT:-}" ] || return 0
+  local pin
+  pin="$(sed -n 's/.*@fission-ai\/openspec@\([0-9][0-9A-Za-z.+-]*\).*/\1/p' \
+           "$TARGET_DIR/.github/workflows/openspec-validate.yml" 2>/dev/null | head -n1 || true)"
+  if [ -n "$pin" ] && [ "$pin" != "$ADK_OPENSPEC_VERSION" ]; then
+    log_dim "OpenSpec $pin is what this project's CI check pins - using it (the kit's default is $ADK_OPENSPEC_VERSION)."
+    ADK_OPENSPEC_VERSION="$pin"; export ADK_OPENSPEC_VERSION
+  fi
+  return 0
+}
 
 # True when `node` is new enough for the npm package (>= 22.20).
 _openspec_node_ok() {
@@ -42,13 +58,18 @@ _openspec_version() {
   "$bin" --version 2>/dev/null | head -n1 | tr -d '[:space:]' || true
 }
 
-# Make sure `openspec` is the pinned version. Returns 1 only when no copy at all can run.
-# It adds a copy when needed and never removes one.
+# Make sure the pinned version is installed, and that this run uses it. Returns 1 only
+# when no copy at all can run.
+#   The copy your shell runs is judged on your own PATH (ADK_USER_PATH, when a caller has
+#   extended PATH for itself). A copy from another installer is left where it is; the
+#   standalone file in ~/.local/bin - and, on the npm route, the global npm copy - is
+#   replaced by the pinned version.
 _openspec_install_cli() {
-  local want="$ADK_OPENSPEC_VERSION" have standalone="$HOME/.local/bin/openspec"
-  [ "$(_openspec_version)" = "$want" ] && return 0
+  local want="$ADK_OPENSPEC_VERSION" standalone="$HOME/.local/bin/openspec" first have
+  first="$(PATH="${ADK_USER_PATH:-$PATH}"; command -v openspec 2>/dev/null || true)"
+  if [ -n "$first" ] && [ "$(_openspec_version "$first")" = "$want" ]; then return 0; fi
 
-  if has_cmd curl || has_cmd wget; then
+  if [ "$(_openspec_version "$standalone")" != "$want" ] && { has_cmd curl || has_cmd wget; }; then
     log_info "Installing OpenSpec $want (standalone binary, no Node needed)..."
     if has_cmd curl; then
       curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION="$want" sh >/dev/null 2>&1 || true
@@ -58,11 +79,11 @@ _openspec_install_cli() {
   fi
   if [ "$(_openspec_version "$standalone")" = "$want" ]; then
     # The installer never edits shell profiles; say so if your shell would run another copy.
-    case "$(command -v openspec 2>/dev/null || true)" in
-      "$standalone") ;;
-      "") log_warn "OpenSpec $want is in ~/.local/bin, which is not on your PATH - add it to your shell profile so your agents can run 'openspec'." ;;
-      *)  log_warn "OpenSpec $want is in ~/.local/bin, but $(command -v openspec) ($(_openspec_version)) comes first on your PATH. Put ~/.local/bin first, or remove that copy, so local checks match CI." ;;
-    esac
+    if [ -z "$first" ]; then
+      log_warn "OpenSpec $want is in ~/.local/bin, which is not on your PATH - add it to your shell profile so your agents can run 'openspec'."
+    elif [ "$first" != "$standalone" ]; then
+      log_warn "OpenSpec $want is in ~/.local/bin, but $first ($(_openspec_version "$first")) comes first on your PATH. Put ~/.local/bin first, or remove that copy, so local checks match CI."
+    fi
     PATH="$HOME/.local/bin:$PATH"; export PATH      # this run uses the pinned copy
     return 0
   fi
@@ -79,6 +100,7 @@ _openspec_install_cli() {
 }
 
 install_openspec() {
+  openspec_use_project_version
   log_step "OpenSpec $ADK_OPENSPEC_VERSION (the main spec + a record of each large change)"
   if ! _openspec_install_cli; then
     log_warn "Could not install the OpenSpec CLI (tried the standalone installer, then npm with Node >= 22.20)."

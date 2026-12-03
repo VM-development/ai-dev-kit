@@ -55,7 +55,8 @@ Options:
   --no-ponytail               Skip the ponytail plugin install
   --no-openspec               Skip OpenSpec install + init
   --openspec-version=X        OpenSpec version to install and to pin in the CI check
-                              (default: ${ADK_OPENSPEC_VERSION}; or set ADK_OPENSPEC_VERSION)
+                              (default: ${ADK_OPENSPEC_VERSION}; or set ADK_OPENSPEC_VERSION).
+                              Without it, a project keeps the version its CI check names.
   --gitignore                 Add the generated files to .gitignore (keep them local).
                               A project set up this way stays so without the flag.
   --no-gitignore              Don't add generated files to .gitignore (and don't prompt);
@@ -89,7 +90,7 @@ while [ $# -gt 0 ]; do
     --no-superpowers)     WANT_SUPERPOWERS_ARG="no" ;;
     --no-ponytail)        WANT_PONYTAIL="" ;;
     --no-openspec)        WANT_OPENSPEC="" ;;
-    --openspec-version=*) ADK_OPENSPEC_VERSION="${1#*=}"; ADK_OPENSPEC_VERSION="${ADK_OPENSPEC_VERSION#v}" ;;
+    --openspec-version=*) ADK_OPENSPEC_VERSION="${1#*=}"; ADK_OPENSPEC_VERSION="${ADK_OPENSPEC_VERSION#v}"; ADK_OPENSPEC_EXPLICIT=1 ;;
     --with-graphify)      WANT_GRAPHIFY=1 ;;
     --no-graphify)        WANT_GRAPHIFY=""; NO_GRAPHIFY=1 ;;
     --gitignore)          GITIGNORE_GENERATED=1 ;;
@@ -133,7 +134,7 @@ case "$ADK_OPENSPEC_VERSION" in
   [0-9]*) case "$ADK_OPENSPEC_VERSION" in *[!0-9A-Za-z.+-]*) die "Invalid OpenSpec version '$ADK_OPENSPEC_VERSION' (expected something like 2.1.0)" ;; esac ;;
   *) die "Invalid OpenSpec version '$ADK_OPENSPEC_VERSION' (expected something like 2.1.0)" ;;
 esac
-export ADK_OPENSPEC_VERSION
+export ADK_OPENSPEC_VERSION ADK_OPENSPEC_EXPLICIT
 
 # ---- selection helpers ----------------------------------------------------
 choose_agents() {

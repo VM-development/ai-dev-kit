@@ -8,6 +8,8 @@ _ADK_SCAFFOLD_SOURCED=1
 . "$ADK_ROOT/lib/commands.sh"
 # shellcheck source=/dev/null
 . "$ADK_ROOT/lib/toolinfo.sh"
+# shellcheck source=/dev/null
+. "$ADK_ROOT/lib/install_openspec.sh"    # the OpenSpec version the CI check is rendered with
 
 # ---- manifest + conflict handling ----------------------------------------
 # The manifest (.ai-dev-kit-manifest) lists the project-relative paths the kit created,
@@ -413,17 +415,33 @@ scaffold_docs() {
   return 0
 }
 
-# The branch a push-triggered check belongs on: the remote's default branch, else the
-# usual names, else the branch a brand-new repository starts on.
+# The branch a push-triggered check belongs on: the repository's default branch, never
+# the one that happens to be checked out (setup is often run on a feature branch).
+#   1. the branch the CI check already names - so a later run cannot move it
+#   2. the remote's default branch, when git knows it (origin/HEAD)
+#   3. main or master, if the repository has one
+#   4. the branch a repository without commits starts on, or the only branch it has
+#   5. main - when nothing above tells, a wrong guess must at least be a stable one
 _default_branch() {
   local b
+  b="$(sed -n 's/^ *branches: *\["\{0,1\}\([^]"]*\)"\{0,1\}\].*/\1/p' \
+         "$TARGET_DIR/.github/workflows/openspec-validate.yml" 2>/dev/null | head -n1 || true)"
+  if [ -n "$b" ]; then echo "$b"; return 0; fi
   if b="$(git -C "$TARGET_DIR" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"; then
     echo "${b#origin/}"; return 0
   fi
   for b in main master; do
-    if git -C "$TARGET_DIR" show-ref --verify --quiet "refs/heads/$b" 2>/dev/null; then echo "$b"; return 0; fi
+    if git -C "$TARGET_DIR" show-ref --verify --quiet "refs/heads/$b" 2>/dev/null \
+       || git -C "$TARGET_DIR" show-ref --verify --quiet "refs/remotes/origin/$b" 2>/dev/null; then
+      echo "$b"; return 0
+    fi
   done
-  git -C "$TARGET_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo main
+  if ! git -C "$TARGET_DIR" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then    # no commit yet
+    git -C "$TARGET_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || echo main
+    return 0
+  fi
+  b="$(git -C "$TARGET_DIR" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null || true)"
+  case "$b" in ""|*$'\n'*) echo main ;; *) echo "$b" ;; esac
 }
 
 # OpenSpec, when the kit initialised it in this run (or already owns the check):
@@ -555,6 +573,7 @@ scaffold_project() {
   _load_prior_manifest
   resolve_graphify
   resolve_local_mode
+  openspec_use_project_version      # before the CI check is rendered (also without an OpenSpec step)
   # Build the manifest in a temp file; it's moved into place only after a clean run
   # (step 7), so a mid-run abort leaves no partial manifest for uninstall to trust.
   # No EXIT trap cleans it up: with one set, bash 3.2 (macOS /bin/bash) exits 0 from an

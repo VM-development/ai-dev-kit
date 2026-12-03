@@ -35,8 +35,8 @@ Usage: ~/.ai-dev-kit/update.sh [TARGET_DIR] [options]
   TARGET_DIR             Project to refresh (default: current dir)
 
 Options:
-  --openspec-version=X   OpenSpec version to move to (default: ${ADK_OPENSPEC_VERSION};
-                         or set ADK_OPENSPEC_VERSION)
+  --openspec-version=X   OpenSpec version to move to (default: the one this project's
+                         CI check names, else ${ADK_OPENSPEC_VERSION}; or set ADK_OPENSPEC_VERSION)
   --dry-run              Print what would be upgraded; change nothing
   -y, --yes              Non-interactive
   -h, --help             Show this help
@@ -45,7 +45,7 @@ EOF
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --openspec-version=*) ADK_OPENSPEC_VERSION="${1#*=}"; ADK_OPENSPEC_VERSION="${ADK_OPENSPEC_VERSION#v}" ;;
+    --openspec-version=*) ADK_OPENSPEC_VERSION="${1#*=}"; ADK_OPENSPEC_VERSION="${ADK_OPENSPEC_VERSION#v}"; ADK_OPENSPEC_EXPLICIT=1 ;;
     --dry-run)  DRY_RUN=1 ;;
     -y|--yes)   ASSUME_YES=1 ;;
     -h|--help)  usage; exit 0 ;;
@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-export DRY_RUN ASSUME_YES ADK_OPENSPEC_VERSION
+export DRY_RUN ASSUME_YES ADK_OPENSPEC_VERSION ADK_OPENSPEC_EXPLICIT
 
 # shellcheck source=/dev/null
 for f in log detect prompt idempotent commands; do . "$ADK_ROOT/lib/$f.sh"; done
@@ -65,6 +65,8 @@ esac
 detect_os; detect_arch; detect_pkg_mgr
 
 # uv/standalone tool binaries live in ~/.local/bin by default; make sure this run sees them.
+# ADK_USER_PATH keeps the PATH your own shell has: which `openspec` you run is judged on it.
+ADK_USER_PATH="$PATH"; export ADK_USER_PATH
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH"; export PATH ;; esac
 
 # run <description> <cmd...> : log + execute, or just print under --dry-run.
@@ -87,21 +89,19 @@ _cfg() {
   sed -n "s/^$1=//p" "$TARGET_DIR/.ai-dev-kit-config" | head -n1
 }
 
-# 1. OpenSpec: move the CLI to the version the kit pins - the one the project's CI
-#    check installs - instead of whatever is newest. Nothing is refreshed in the project:
-#    the workflow uses the CLI only, and no /openspec-* skill is installed.
-if has_cmd openspec; then
-  if [ "$(_openspec_version)" = "$ADK_OPENSPEC_VERSION" ]; then
-    log_success "OpenSpec CLI is at the pinned version ($ADK_OPENSPEC_VERSION)."
-  elif is_dry; then
-    log_dim "[dry] install OpenSpec $ADK_OPENSPEC_VERSION (now: $(_openspec_version))"
-  elif _openspec_install_cli && [ "$(_openspec_version)" = "$ADK_OPENSPEC_VERSION" ]; then
-    log_success "OpenSpec CLI -> $ADK_OPENSPEC_VERSION"
-  else
-    log_warn "OpenSpec is still $(_openspec_version) - install $ADK_OPENSPEC_VERSION: curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION=$ADK_OPENSPEC_VERSION sh"
-  fi
-else
+# 1. OpenSpec: move the CLI to the pinned version - the one this project's CI check
+#    names, else the kit's default - instead of whatever is newest. Nothing is refreshed
+#    in the project: the workflow uses the CLI only, and no /openspec-* skill is installed.
+openspec_use_project_version
+OPENSPEC_YOURS="$(PATH="$ADK_USER_PATH"; command -v openspec 2>/dev/null || true)"     # what your shell runs
+if [ -z "$OPENSPEC_YOURS" ] && ! has_cmd openspec; then
   log_dim "OpenSpec not on PATH - skipping (setup.sh installs it)."
+elif is_dry; then
+  log_dim "[dry] make sure OpenSpec $ADK_OPENSPEC_VERSION is installed (your shell runs: ${OPENSPEC_YOURS:-none} $(_openspec_version "${OPENSPEC_YOURS:-openspec}"))"
+elif _openspec_install_cli && [ "$(_openspec_version)" = "$ADK_OPENSPEC_VERSION" ]; then
+  log_success "OpenSpec $ADK_OPENSPEC_VERSION is installed ($(command -v openspec))."
+else
+  log_warn "OpenSpec is still $(_openspec_version) - install $ADK_OPENSPEC_VERSION: curl -fsSL https://openspec.dev/cli/install.sh | OPENSPEC_VERSION=$ADK_OPENSPEC_VERSION sh"
 fi
 
 # 2. graphify: only when this project enabled it (.ai-dev-kit-config GRAPHIFY=1, or an
