@@ -17,6 +17,27 @@ file_sum() {
   cksum < "$1" | tr ' ' :
 }
 
+# kit_wrote <file> <rel> [recorded] : is <file> exactly what a kit run wrote there?
+#   <recorded> holds this project's "sum <cksum> <path>" lines (.ai-dev-kit-config).
+#   0  yes     - it matches its recorded checksum or, with none recorded, one that a
+#                published kit version wrote (lib/legacy-sums.txt)
+#   1  no      - a checksum is known for this path and the file does not match: it was
+#                changed, or it was never the kit's
+#   2  unknown - nothing is known for this path: an older kit rendered it with the
+#                project's own values (AGENTS.md, config.toml), so nobody can tell
+#   Callers refresh or remove a file only on 0. (Kit paths contain no spaces.)
+kit_wrote() {
+  local mine known
+  mine="sum $(file_sum "$1") $2"
+  for known in "${3:-}" "$(grep '^sum ' "$ADK_ROOT/lib/legacy-sums.txt" 2>/dev/null || true)"; do
+    case $'\n'"$known"$'\n' in
+      *$'\n'"$mine"$'\n'*) return 0 ;;
+      *" $2"$'\n'*) return 1 ;;
+    esac
+  done
+  return 2
+}
+
 # backup_once <file> : copy <file> to <file>.adk-bak the first time we touch it.
 backup_once() {
   local f="$1"

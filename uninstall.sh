@@ -70,31 +70,35 @@ for f in log detect prompt idempotent commands; do
 done
 export ASSUME_YES QUIET DRY_RUN
 
-# _edited <rel> : setup recorded what it wrote there, and the file no longer matches.
-# (No record - a project set up by an older kit - means it is removed, as that kit did.)
-_edited() {
-  local want
-  want="$(awk -v p="$1" '$1 == "sum" && $3 == p { print $2; exit }' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
-  [ -n "$want" ] && [ -f "$TARGET_DIR/$1" ] && [ "$want" != "$(file_sum "$TARGET_DIR/$1")" ]
-}
-
-# restore-or-remove a project-relative file: prefer restoring a backup; else remove it,
-# unless you changed it after the kit wrote it - then it is yours and stays.
+# restore-or-remove a project-relative file from the manifest. The kit's copy goes only
+# while it is still exactly what a kit wrote (kit_wrote in lib/idempotent.sh): then a
+# backup of yours comes back in its place, or the file is removed. A copy you changed
+# after the kit wrote it is yours and stays - beside its backup, if there is one - and
+# so does a file nobody can tell about (an older kit's AGENTS.md).
 remove_managed() {
-  local rel="$1" abs bak
+  local rel="$1" abs bak wrote=0
   case "$rel" in ""|/*|*..*) log_warn "skipping unsafe manifest path: '$rel'"; return 0 ;; esac
   if [ "$rel" = "CLAUDE.md" ]; then remove_claude_md; return 0; fi
   if [ "$rel" = ".claude/settings.json" ] && has_cmd python3; then return 0; fi   # remove_claude_settings did it
   abs="$TARGET_DIR/$rel"; bak="$TARGET_DIR/$rel.adk-bak"
+  if [ -e "$abs" ]; then kit_wrote "$abs" "$rel" "$RECORDED_SUMS" || wrote=$?; fi
   if [ -e "$bak" ]; then
-    if is_dry; then log_info "[dry] restore $rel (from .adk-bak)"; return 0; fi
-    mv -f "$bak" "$abs"; log_success "restored $rel"
-  elif _edited "$rel"; then
-    log_info "kept $rel (you changed it after ai-dev-kit wrote it)"
-  elif [ -e "$abs" ]; then
-    if is_dry; then log_info "[dry] remove $rel"; return 0; fi
-    rm -f "$abs"; log_success "removed $rel"
+    if [ "$wrote" -ne 0 ]; then
+      log_warn "kept $rel as it is (changed after ai-dev-kit replaced your file); your original is still in $rel.adk-bak"
+    elif is_dry; then
+      log_info "[dry] restore $rel (from .adk-bak)"
+    else
+      mv -f "$bak" "$abs"; log_success "restored $rel"
+    fi
+    return 0
   fi
+  [ -e "$abs" ] || return 0
+  case "$wrote" in
+    0) if is_dry; then log_info "[dry] remove $rel"; return 0; fi
+       rm -f "$abs"; log_success "removed $rel" ;;
+    1) log_info "kept $rel (you changed it after ai-dev-kit wrote it)" ;;
+    *) log_info "kept $rel (ai-dev-kit cannot tell whether you changed it; delete it if you did not)" ;;
+  esac
 }
 
 # Only restore a file from its backup; never DELETE one we can't confirm we created.
@@ -341,6 +345,7 @@ main() {
   [ -d "$TARGET_DIR" ] || die "Target directory not found: $TARGET_DIR"
   TARGET_DIR="$(cd "$TARGET_DIR" && pwd)"; export TARGET_DIR
   HAVE_MANIFEST=""; [ -f "$TARGET_DIR/.ai-dev-kit-manifest" ] && HAVE_MANIFEST=1
+  RECORDED_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"   # what setup wrote, by checksum
   HAD_CODEX="";     [ -f "$TARGET_DIR/.codex/config.toml" ] && HAD_CODEX=1
 
   log_step "ai-dev-kit uninstall → $TARGET_DIR"

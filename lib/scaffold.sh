@@ -20,14 +20,12 @@ _manifest() { printf '%s' "${ADK_MANIFEST:-$TARGET_DIR/.ai-dev-kit-manifest}"; }
 
 _PRIOR_MANIFEST=""   # the manifest of the last run
 _PRIOR_SUMS=""       # its "sum <cksum> <path>" lines
-_LEGACY_SUMS=""      # the same for files that older kit versions wrote (lib/legacy-sums.txt)
 _WROTE=""            # paths written in this run, one per line
 _YOURS=""            # paths the kit created and found changed in this run: kept as yours
 _load_prior_manifest() {
   local m="$TARGET_DIR/.ai-dev-kit-manifest"
   if [ -f "$m" ]; then _PRIOR_MANIFEST="$(cat "$m")"; else _PRIOR_MANIFEST=""; fi
   _PRIOR_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
-  _LEGACY_SUMS="$(grep '^sum ' "$ADK_ROOT/lib/legacy-sums.txt" 2>/dev/null || true)"
   _WROTE=""; _YOURS=""
 }
 
@@ -37,22 +35,11 @@ _kit_owns() {
   printf '%s\n' "$_PRIOR_MANIFEST" | grep -qxF -- "$1"
 }
 
-# _unedited <abs> <rel> : true while a file the kit created still has the content the kit
-# gave it. Asked of this project's checksums first. A file with none was written by a
-# kit version from before they were recorded: it is compared with what those versions
-# wrote, where that is known (the paths this version replaces or retires); anywhere
-# else it counts as untouched, which is how those versions treated it.
-# (Kit paths contain no spaces.)
-_unedited() {
-  local mine known
-  mine="sum $(file_sum "$1") $2"
-  for known in "$_PRIOR_SUMS" "$_LEGACY_SUMS"; do
-    case $'\n'"$known"$'\n' in
-      *$'\n'"$mine"$'\n'*) return 0 ;;
-      *" $2"$'\n'*) return 1 ;;
-    esac
-  done
-  return 0
+# _untouched <abs> <rel> : the file is exactly what a kit wrote - this project's last run
+# by its recorded checksum, or an older kit version by the published list (kit_wrote in
+# lib/idempotent.sh). False when it was changed, and when nobody can tell.
+_untouched() {
+  kit_wrote "$1" "$2" "$_PRIOR_SUMS"
 }
 
 # keep_manifest <rel> : the kit created <rel> on an earlier run and did not rewrite it now.
@@ -66,20 +53,29 @@ record_manifest() {
   _WROTE="$_WROTE"$'\n'"$1"
 }
 
+# _keep_as_yours <rel> : a file the kit created is no longer what it wrote. It keeps its
+# place in the manifest (the list feeds .gitignore in --gitignore mode) and is remembered
+# as changed, so that uninstall keeps it too.
+_keep_as_yours() {
+  keep_manifest "$1"
+  _YOURS="$_YOURS"$'\n'"$1"
+}
+
 # should_write <abs> <rel> : decide whether to (over)write a managed file.
-#   - no existing file                      -> write
-#   - the kit created it, unchanged since   -> write (normal re-run update)
+#   - no existing file                       -> write
+#   - exactly what a kit wrote (_untouched)  -> write: the normal re-run update. This holds
+#     without a manifest too, so an older kit's untouched files are upgraded in any clone.
 #   - anything else is yours: a file you already had, or one of ours you changed
-#                                           -> apply ON_CONFLICT (prompt|backup|skip|overwrite)
+#                                            -> apply ON_CONFLICT (prompt|backup|skip|overwrite)
 # --yes keeps your file (skip); replacing it takes an explicit --on-conflict.
 # Returns 0 to proceed (caller writes + records), 1 to skip.
 should_write() {
   local abs="$1" rel="$2" policy="${ON_CONFLICT:-prompt}" whose="yours"
   [ -e "$abs" ] || return 0
+  _untouched "$abs" "$rel" && return 0
   if _kit_owns "$rel"; then
-    _unedited "$abs" "$rel" && return 0
     whose="changed since ai-dev-kit wrote it"
-    _YOURS="$_YOURS"$'\n'"$rel"
+    _keep_as_yours "$rel"
     [ "$policy" = prompt ] && policy=skip       # not asked again on every run
   fi
   [ "$policy" = prompt ] && [ -n "${ASSUME_YES:-}" ] && policy=skip
@@ -317,6 +313,7 @@ scaffold_hooks() {
   local f
   mkdir -p "$TARGET_DIR/.claude/hooks"
   for f in guard-bash.py guard-paths.py; do
+    should_write "$TARGET_DIR/.claude/hooks/$f" ".claude/hooks/$f" || continue   # yours once edited
     cp "$ADK_ROOT/templates/claude/hooks/$f" "$TARGET_DIR/.claude/hooks/$f"
     chmod +x "$TARGET_DIR/.claude/hooks/$f" 2>/dev/null || true
     record_manifest ".claude/hooks/$f"
@@ -337,12 +334,12 @@ _retire_process_hooks() {
   local f rel s="$TARGET_DIR/.claude/settings.json"
   for f in process-gate.py process-stop.py; do
     rel=".claude/hooks/$f"
-    if ! _kit_owns "$rel" || [ ! -f "$TARGET_DIR/$rel" ]; then continue; fi
-    if _unedited "$TARGET_DIR/$rel" "$rel"; then
+    [ -f "$TARGET_DIR/$rel" ] || continue
+    if _untouched "$TARGET_DIR/$rel" "$rel"; then      # an older kit's script, as it wrote it
       rm -f "$TARGET_DIR/$rel"
       log_info "$rel removed - the process hooks are retired."
-    else
-      _YOURS="$_YOURS"$'\n'"$rel"
+    elif _kit_owns "$rel"; then
+      _keep_as_yours "$rel"
       log_warn "$rel is retired and no longer wired. You changed it, so the file is kept."
     fi
   done
@@ -477,7 +474,7 @@ _refresh_codex_model() {
 # If you had not changed the file, what the refresh leaves is still the kit's content.
 _refresh_owned() {
   local rel="$1" pristine=""
-  if _unedited "$TARGET_DIR/$rel" "$rel"; then pristine=1; fi
+  if _untouched "$TARGET_DIR/$rel" "$rel"; then pristine=1; fi
   "$2" "$TARGET_DIR/$rel"
   if [ -n "$pristine" ]; then record_manifest "$rel"; else keep_manifest "$rel"; fi
 }
