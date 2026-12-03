@@ -280,7 +280,8 @@ cleanup_empty_dirs() {
   is_dry && return 0
   local d
   for d in .claude/commands .claude/hooks .claude/agents .claude/skills .claude .codex \
-           .github/prompts .github/workflows .github docs/guides .agents/skills .agents; do
+           .github/prompts .github/workflows .github docs/guides docs/decisions docs \
+           .agents/skills .agents; do
     rmdir "$TARGET_DIR/$d" 2>/dev/null || true
   done
 }

@@ -1,51 +1,39 @@
-# How to test a developed feature
+# Test a feature
 
-Run `/verify-feature <branch-or-change-id>` after implementation. This guide
-explains what it does and how to configure the lanes. The command is the single
-post-code pipeline: deterministic checks → parallel review lenses + test lanes →
-mechanical join → commit message + PR description (nothing committed or pushed).
+What has to pass before a pull request, and which reviews each lane needs.
 
-## What runs
+## Checks
 
-**Stage 0 — deterministic (always first).** The AGENTS.md Standards commands:
-formatter, lint, type check, security scan. Tool findings are free; model time is
-never spent on what a linter catches.
+The commands themselves are in `AGENTS.md`, under "Standards": this table says which of
+them a change needs.
 
-**Stage 1 — parallel lanes.**
+| The change touches | Run |
+|---|---|
+| Code | The test suite ("Tests"), then lint and the type check ("Static analysis") |
+| A risk area listed in `AGENTS.md` | Also the security scan ("Static analysis") |
+| Something that runs on a real device or in a live environment | Also the run described under "Real device / environment", following "Hardware safety". It needs the hardware: run it yourself, or be there when Claude does |
+| `openspec/` | `openspec validate --all --strict`. CI runs the same check on the PR |
 
-| Lane | What it does | Needs |
-|---|---|---|
-| Review lenses 1–9 | fresh-context subagents, one lens each: correctness, security, standards + criteria map, over-engineering (`/ponytail-review` when installed), hardware safety, test coverage, performance, rollback/ops, cross-vendor (`codex exec`) | nothing — lenses degrade to "skipped (reason)" when their tool is absent |
-| Tests | the `TEST_COMMAND` from AGENTS.md + any other suites it names | `TEST_COMMAND` filled in |
-| Device / e2e | runs `REAL_DEVICE_TEST_SCRIPT` when `REAL_DEVICE_PREREQS` are met | the Real device section of AGENTS.md (below) |
-| Docs | finds docs the diff makes wrong and applies the updates | nothing |
+Write the failing test first where the logic is testable. In the medium and large lanes
+this is required (`superpowers:test-driven-development`).
 
-**Stage 2 — join.** Findings grouped by `file:line`; agreement across independent
-lenses ranks first; disagreement with the cross-vendor lens is flagged, not
-averaged away. Verdict: `PASS` / `FIX NEEDED` (one fix round, then re-check) /
-`NEEDS_HUMAN`. With an OpenSpec change folder, `verify.md` lands there.
+## Reviews per lane
 
-**Stage 3 — on PASS:** `commit-message.md` + `pr-description.md` are written per
-your AGENTS.md standards. Committing/pushing/PR stays with you.
+| Lane | Reviews |
+|---|---|
+| Small | Re-read the diff. No required review |
+| Medium | `superpowers:requesting-code-review`, then `/ponytail-review` |
+| Large | The whole-branch review that ends `superpowers:subagent-driven-development`, then `/ponytail-review`, then `/security-review` |
+| Any lane, risk area | `superpowers:requesting-code-review` and `/security-review`. The risk areas are listed in `AGENTS.md` |
 
-## Configure real-device / e2e testing
+Fix what a review finds before moving to the next one.
 
-Fill the **Real device / environment** section of `AGENTS.md`:
+## Optional deeper pass
 
-- `REAL_DEVICE_NOTES` — what the device/environment is (hardware, emulator,
-  staging URL, device farm) and anything an agent must know about it. The
-  hardware-safety review lens activates only when this is filled.
-- `REAL_DEVICE_TEST_SCRIPT` — one command that runs the e2e suite there, e.g.
-  `./scripts/e2e-device.sh` or `maestro test flows/`.
-- `REAL_DEVICE_PREREQS` — what must be true for the script to work (device
-  connected, simulator booted, staging reachable, secrets present).
-
-The lane checks prereqs first and reports `skipped (<reason>)` when they're not
-met — a skipped lane is visible in the verdict, never silently green.
-
-## Deeper testing
+`/verify-feature`, installed by ai-dev-kit, runs formatting, lint, several review passes
+and the tests in parallel, and drafts a commit message and PR text. It is thorough and
+costs many tokens; use it when a large change deserves a second look. No lane requires
+it. Check the text it drafts against the commit and PR rules in `AGENTS.md`.
 
 For a target that needs its own test design (a parser, a money path, a protocol),
-run `/deep-test <target>`: it enumerates the case matrix (boundaries, invalid
-inputs, concurrency, failure injection), picks a technique per case, implements
-the tests in your framework, and runs them — including real-device rows.
+`/deep-test <target>` lists the cases, writes the tests and runs them.

@@ -327,16 +327,46 @@ scaffold_extras() {
   return 0
 }
 
-# Guides, scaffolded into the project's docs/.
+# _render <template> <dest> : @@TOKENS@@ filled in; graphify-only sections kept or dropped.
+_render() {
+  local tmp
+  render_template "$1" "$2" || return 1
+  tmp="$(mktemp)"
+  _filter_graphify < "$2" > "$tmp" && put_file "$tmp" "$2"
+}
+
+# What the workflow refers to, beside the code: the two guides for people, a PR template
+# with the lane and the checklist, and the skeletons of the roadmap and the decision log.
 scaffold_docs() {
   local rel
   for rel in docs/guides/develop-a-feature.md docs/guides/test-a-feature.md; do
     should_write "$TARGET_DIR/$rel" "$rel" || continue
-    mkdir -p "$(dirname "$TARGET_DIR/$rel")"
-    _filter_graphify < "$ADK_ROOT/templates/$rel" > "$TARGET_DIR/$rel"
+    _render "$ADK_ROOT/templates/$rel" "$TARGET_DIR/$rel"
     record_manifest "$rel"
   done
-  log_success "Guides -> docs/guides/ (develop / test a feature)"
+
+  # GitHub reads a PR template under several names, in three folders: one is enough.
+  rel=".github/pull_request_template.md"
+  if [ ! -e "$TARGET_DIR/$rel" ] && [ -n "$(find "$TARGET_DIR" "$TARGET_DIR/.github" "$TARGET_DIR/docs" \
+        -maxdepth 1 -iname 'pull_request_template*' 2>/dev/null | head -n1)" ]; then
+    log_info "A pull request template is already there - kept."
+  elif should_write "$TARGET_DIR/$rel" "$rel"; then
+    mkdir -p "$TARGET_DIR/.github"
+    cp "$ADK_ROOT/templates/github/pull_request_template.md" "$TARGET_DIR/$rel"
+    record_manifest "$rel"
+  fi
+
+  # The roadmap and the decision log hold the project's history: written when absent,
+  # and never again.
+  for rel in docs/roadmap.md docs/decisions/DECISIONS.md; do
+    if [ -e "$TARGET_DIR/$rel" ]; then
+      _kit_owns "$rel" && keep_manifest "$rel"     # same manifest position on every run
+      continue
+    fi
+    render_template "$ADK_ROOT/templates/$rel.tmpl" "$TARGET_DIR/$rel"
+    record_manifest "$rel"
+  done
+  log_success "Guides -> docs/guides/; PR template -> .github/; docs/roadmap.md + docs/decisions/DECISIONS.md"
   return 0
 }
 
@@ -475,7 +505,8 @@ scaffold_project() {
   : "${ADK_DATE:=$(date +%Y-%m-%d)}"
   : "${ON_CONFLICT:=prompt}"
   : "${ADK_DEFAULT_BRANCH:=$(_default_branch)}"
-  export PROJECT_NAME ADK_DATE ON_CONFLICT ADK_DEFAULT_BRANCH
+  ADK_AGENTS="${EN_CLAUDE:+claude,}${EN_CODEX:+codex,}${EN_COPILOT:+copilot,}"; ADK_AGENTS="${ADK_AGENTS%,}"
+  export PROJECT_NAME ADK_DATE ON_CONFLICT ADK_DEFAULT_BRANCH ADK_AGENTS
 
   _load_prior_manifest
   resolve_graphify
@@ -487,12 +518,9 @@ scaffold_project() {
 
   # 1. AGENTS.md - single source of truth (incl. Standards). Never clobber an existing one.
   if [ ! -f "$TARGET_DIR/AGENTS.md" ]; then
-    render_template "$KIT/templates/AGENTS.md.tmpl" "$TARGET_DIR/AGENTS.md"
-    # Strip (or unwrap) the graphify-conditional section of the rendered file.
-    local agents_tmp; agents_tmp="$(mktemp)"
-    _filter_graphify < "$TARGET_DIR/AGENTS.md" > "$agents_tmp" && put_file "$agents_tmp" "$TARGET_DIR/AGENTS.md"
+    _render "$KIT/templates/AGENTS.md.tmpl" "$TARGET_DIR/AGENTS.md"
     record_manifest "AGENTS.md"
-    log_success "AGENTS.md created - fill in the {{...}} placeholders (incl. the Standards section)."
+    log_success "AGENTS.md created - fill in the {{...}} placeholders (/fill-agents does it from the code)."
   else
     log_info "AGENTS.md already exists - left untouched (it is your source of truth)."
     _kit_owns "AGENTS.md" && keep_manifest "AGENTS.md"     # same manifest position on every run
