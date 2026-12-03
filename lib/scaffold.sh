@@ -389,7 +389,7 @@ scaffold_docs() {
     render_template "$ADK_ROOT/templates/$rel.tmpl" "$TARGET_DIR/$rel"
     record_manifest "$rel"
   done
-  log_success "Guides -> docs/guides/; PR template -> .github/; docs/roadmap.md + docs/decisions/DECISIONS.md"
+  log_success "In place: the guides (docs/guides/), a PR template, docs/roadmap.md and docs/decisions/DECISIONS.md"
   return 0
 }
 

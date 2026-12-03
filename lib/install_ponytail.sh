@@ -1,4 +1,6 @@
 # lib/install_ponytail.sh - install the ponytail plugin for every enabled agent, no prompts.
+# The workflow uses it as a review (/ponytail-review); its always-on mode is switched off
+# per project in .claude/settings.json (lib/settings_merge.py).
 #
 # Claude Code: `claude plugin marketplace add` + `claude plugin install` - the supported,
 # headless path. If that install fails (offline, or plugins are restricted on this
@@ -174,7 +176,7 @@ PY
 }
 
 install_ponytail() {
-  log_step "ponytail (minimal-code skill, plugin)"
+  log_step "ponytail (over-engineering review, plugin)"
   local cdir_root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   local pdir="${ADK_CLAUDE_PLUGINS_DIR:-$cdir_root/plugins}"
   local settings="${ADK_CLAUDE_SETTINGS:-$cdir_root/settings.json}"
