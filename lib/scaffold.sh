@@ -301,10 +301,11 @@ resolve_local_mode() {
 #               That folder is outside the project and has no manifest; this line is how
 #               update.sh tells a prompt you removed from one the kit has added since.
 #   sum <cksum> <path>  a file in the manifest, as the kit last wrote it. One written in
-#               this run gets a fresh checksum; one that was kept carries its old line,
-#               so a file you changed keeps counting as changed. A file from an older
-#               kit that was found changed has no line to carry and is marked "edited",
-#               which no checksum equals - so uninstall keeps it too.
+#               this run gets a fresh checksum; one that was kept - or is not there at
+#               the moment - carries its old line, so a file you changed keeps counting
+#               as changed and one that comes back unchanged is still the kit's. A file
+#               from an older kit that was found changed has no line to carry and is
+#               marked "edited", which no checksum equals - so uninstall keeps it too.
 config_step() {
   local cfg="$TARGET_DIR/.ai-dev-kit-config" rel owned=""
   if grep -qx 'OPENSPEC=1' "$cfg" 2>/dev/null; then owned=1; fi
@@ -315,9 +316,10 @@ config_step() {
     echo "CLAUDE_MODEL=$_KIT_CLAUDE_MODEL"
     echo "CODEX_PROMPTS=${EN_CODEX:+$ADK_COMMANDS}"
     while IFS= read -r rel; do
-      [ -f "$TARGET_DIR/$rel" ] || continue
+      # (A file that is absent for now - update.sh on another branch - keeps its line.)
       case $'\n'"$_WROTE"$'\n' in
-        *$'\n'"$rel"$'\n'*) echo "sum $(file_sum "$TARGET_DIR/$rel") $rel"; continue ;;
+        *$'\n'"$rel"$'\n'*)
+          if [ -f "$TARGET_DIR/$rel" ]; then echo "sum $(file_sum "$TARGET_DIR/$rel") $rel"; continue; fi ;;
       esac
       case $'\n'"$_PRIOR_SUMS"$'\n' in
         *" $rel"$'\n'*) printf '%s\n' "$_PRIOR_SUMS" | awk -v p="$rel" '$3 == p { print; exit }'; continue ;;

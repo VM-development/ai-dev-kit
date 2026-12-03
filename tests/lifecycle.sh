@@ -522,6 +522,13 @@ rm -f "$T9z/.codex-home/prompts/deep-test.md" "$T9z/.codex-home/prompts/pr-revie
 update "$T9z" --yes
 check "update.sh does write the prompt of a command the kit added since" "[ -f '$T9z/.codex-home/prompts/deep-test.md' ] && [ ! -e '$T9z/.codex-home/prompts/pr-review.md' ]"
 scaffold "$T9z"
+mkdir "$T9z/.aside"; mv "$T9z/docs/guides" "$T9z/.aside/guides"; mv "$T9z/.claude/commands/fill-agents.md" "$T9z/.aside/"
+before="$(grep '^sum ' "$T9z/.ai-dev-kit-config" | cksum)"
+update "$T9z" --yes                              # as when update.sh runs on a branch that lacks the kit's files
+mv "$T9z/.aside/guides" "$T9z/docs/guides"; mv "$T9z/.aside/fill-agents.md" "$T9z/.claude/commands/"; rmdir "$T9z/.aside"
+check "update.sh keeps the record of kit files that are absent for now" "[ \"$before\" = \"\$(grep '^sum ' '$T9z/.ai-dev-kit-config' | cksum)\" ]"
+WANT_GRAPHIFY=1 scaffold "$T9z"
+check "... so they are still the kit's when they are back" "grep -qi graphify '$T9z/.claude/commands/fill-agents.md' && ! grep -q '^sum edited' '$T9z/.ai-dev-kit-config'"
 T9s="$(newdir)"; mkdir -p "$T9s/.claude"          # committed by a team: already says off, laid out its own way
 printf '{ "permissions": {"allow": []},\n      "env": {"PONYTAIL_DEFAULT_MODE": "off", "TZ": "UTC"} }\n' > "$T9s/.claude/settings.json"
 before="$(cksum < "$T9s/.claude/settings.json")"
