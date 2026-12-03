@@ -374,26 +374,20 @@ scaffold_openspec() {
   return 0
 }
 
-# Refresh only the "model" key of a settings.json the kit created on an earlier run.
-# Everything added to it since - hooks, permissions, plugins - is kept. Without python3,
-# or if the file no longer parses, it is left exactly as it is.
-_refresh_claude_model() {
-  has_cmd python3 || return 0
-  python3 -c '
-import json, sys
-path, model = sys.argv[1], sys.argv[2]
-try:
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-except (OSError, ValueError):
-    sys.exit(0)
-if not isinstance(data, dict) or data.get("model") == model:
-    sys.exit(0)
-data["model"] = model
-with open(path, "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=2)
-    f.write("\n")
-' "$1" "$CLAUDE_MODEL" || true
+# .claude/settings.json is a merge target, like CLAUDE.md: it may be yours, with your own
+# keys. The kit adds env.PONYTAIL_DEFAULT_MODE=off (ponytail is a review, not an
+# always-on mode) and, only with --claude-model, the model - and leaves the rest alone.
+# A file that already has them keeps its bytes. $2 is set when the kit created the file.
+_merge_claude_settings() {
+  local f="$1" owned="$2"
+  if ! has_cmd python3; then
+    grep -q '"PONYTAIL_DEFAULT_MODE"' "$f" 2>/dev/null \
+      || log_warn "python3 not found - add \"env\": {\"PONYTAIL_DEFAULT_MODE\": \"off\"} to .claude/settings.json yourself."
+    return 0
+  fi
+  # shellcheck disable=SC2086  # the two optional arguments are deliberate word splits
+  python3 "$ADK_ROOT/lib/settings_merge.py" add "$f" ${owned:+--owned} ${CLAUDE_MODEL:+--model "$CLAUDE_MODEL"} \
+    || log_warn "Could not update .claude/settings.json."
   return 0
 }
 
@@ -479,18 +473,19 @@ scaffold_project() {
     _kit_owns "AGENTS.md" && keep_manifest "AGENTS.md"     # same manifest position on every run
   fi
 
-  # 2. Claude Code. A settings.json from an earlier run is refreshed in place, not
-  #    re-rendered: hooks and permissions live in the same file.
+  # 2. Claude Code. settings.json is never replaced: a new one is created, an existing
+  #    one - the kit's from an earlier run, or yours - gets the kit's keys merged in.
   if [ -n "${EN_CLAUDE:-}" ]; then
-    local cs=".claude/settings.json"
-    if [ -f "$TARGET_DIR/$cs" ] && _kit_owns "$cs"; then
-      _refresh_owned "$cs" _refresh_claude_model
-    elif should_write "$TARGET_DIR/$cs" "$cs"; then
+    local cs=".claude/settings.json" cs_owned=""
+    if [ ! -e "$TARGET_DIR/$cs" ]; then
       render_template "$KIT/templates/claude/settings.json.tmpl" "$TARGET_DIR/$cs"
-      record_manifest "$cs"
+      record_manifest "$cs"; cs_owned=1
+    elif _kit_owns "$cs"; then
+      keep_manifest "$cs"; cs_owned=1
     fi
+    _merge_claude_settings "$TARGET_DIR/$cs" "$cs_owned"
     ensure_claude_md "$TARGET_DIR/CLAUDE.md"
-    log_success "Claude Code -> CLAUDE.md (@AGENTS.md import) + .claude/settings.json (model=$CLAUDE_MODEL)"
+    log_success "Claude Code -> CLAUDE.md (@AGENTS.md import) + .claude/settings.json (ponytail off by default${CLAUDE_MODEL:+; model=$CLAUDE_MODEL})"
   fi
 
   # 3. Codex

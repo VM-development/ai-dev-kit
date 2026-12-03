@@ -82,7 +82,7 @@ set -euo pipefail
 export ADK_ROOT="$KIT" TARGET_DIR="$target" CODEX_HOME="$target/.codex-home" HOME="$target/.home" \
   ADK_CLAUDE_PLUGINS_DIR="$target/.home/plugins" ADK_CLAUDE_SETTINGS="$target/.home/settings.json" \
   EN_CLAUDE="${EN_CLAUDE-1}" EN_CODEX="${EN_CODEX-1}" EN_COPILOT="${EN_COPILOT-1}" \
-  CLAUDE_MODEL="${CLAUDE_MODEL:-m}" CODEX_MODEL="${CODEX_MODEL:-m}" CODEX_REASONING=high \
+  CLAUDE_MODEL="${CLAUDE_MODEL:-}" CODEX_MODEL="${CODEX_MODEL:-m}" CODEX_REASONING=high \
   PROJECT_NAME=demo ADK_PKG=none WANT_GRAPHIFY="${WANT_GRAPHIFY:-}" NO_GRAPHIFY="${NO_GRAPHIFY:-}" \
   WANT_HOOKS="${WANT_HOOKS:-}" \
   GITIGNORE_GENERATED="${GITIGNORE_GENERATED:-}" ON_CONFLICT="${ON_CONFLICT:-prompt}" \
@@ -102,6 +102,8 @@ setup()     { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.
 update()    { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/update.sh" "$t" "$@" >"$LOG" 2>&1 ) || fail "update.sh $* exits 0"; }
 uninstall() { local t="$1"; shift; ( cd "$t" && HOME="$t/.home" CODEX_HOME="$t/.codex-home" bash "$KIT/uninstall.sh" "$t" "$@" >"$LOG" 2>&1 ) || fail "uninstall.sh $* exits 0"; }
 snapshot()  { ( cd "$1" && find . -path ./.home -prune -o -type f -exec cksum {} + | sort -k3 ); }
+# json <file> <python expression over d> : true when the file parses and the expression holds.
+json()      { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null; }
 # What git would track in a project: no local kit state, backups, graph, or scratch homes.
 committed() { ( cd "$1" && find . \( -path ./.home -o -path ./.codex-home -o -path ./graphify-out \) -prune -o \
                   -type f ! -name '.ai-dev-kit-*' ! -name '*.adk-bak' -exec cksum {} + | sort -k3 ); }
@@ -129,6 +131,8 @@ check "10 codex prompts, marker-tagged"     "[ \$(grep -lx '<!-- ai-dev-kit:comm
 check "no legacy command scaffolded"        "[ ! -f '$T/.claude/commands/prepare.md' ]"
 check "no unrendered setup tokens"          "! grep -rhoE '@@[A-Z_]+@@' '$T/AGENTS.md' '$T/.claude' '$T/.codex' '$T/.github' '$T/docs' '$T/openspec' | grep -vx '@@TOKENS@@'"
 check "CLAUDE.md imports AGENTS.md"         "[ \"\$(head -n1 '$T/CLAUDE.md')\" = '@AGENTS.md' ]"
+check "settings.json: ponytail is off unless you turn it on" "json '$T/.claude/settings.json' 'd[\"env\"][\"PONYTAIL_DEFAULT_MODE\"] == \"off\"'"
+check "settings.json: no model is pinned unless asked" "json '$T/.claude/settings.json' '\"model\" not in d'"
 check "manifest lists only existing files"  "( while read -r f; do [ -e '$T'/\"\$f\" ] || exit 1; done < '$T/.ai-dev-kit-manifest' )"
 
 echo "=== B) --with-graphify: section present, markers stripped ==="
@@ -153,9 +157,11 @@ python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["permissions
 printf '\n[mcp_servers.mine]\ncommand = "x"\n' >> "$T/.codex/config.toml"
 printf '      - run: make toolchain\n' >> "$T/.github/workflows/copilot-setup-steps.yml"
 CLAUDE_MODEL=m2 CODEX_MODEL=g2 OSPEC=1 scaffold "$T"
-check "settings.json: your keys kept, model refreshed" "grep -q 'Bash(ls' '$T/.claude/settings.json' && grep -q '\"model\": \"m2\"' '$T/.claude/settings.json'"
+check "--claude-model pins the model, your keys and ponytail-off stay" "json '$T/.claude/settings.json' 'd[\"model\"] == \"m2\" and d[\"permissions\"][\"allow\"] == [\"Bash(ls:*)\"] and d[\"env\"][\"PONYTAIL_DEFAULT_MODE\"] == \"off\"'"
 check "config.toml: your block kept, model refreshed"  "grep -q 'mcp_servers.mine' '$T/.codex/config.toml' && grep -qx 'model = \"g2\"' '$T/.codex/config.toml'"
 check "copilot-setup-steps.yml: your steps kept"       "grep -q 'make toolchain' '$T/.github/workflows/copilot-setup-steps.yml'"
+before="$(cksum < "$T/.claude/settings.json")"; OSPEC=1 scaffold "$T"
+check "a run without --claude-model leaves the pinned model alone" "[ \"$before\" = \"\$(cksum < '$T/.claude/settings.json')\" ]"
 
 echo "=== C2) a file of ours that you changed is yours from then on ==="
 TE="$(newdir)"; scaffold "$TE"
@@ -174,7 +180,7 @@ check "--on-conflict=backup takes the kit's version back, with a backup" "! grep
 rm -f "$TE/.claude/commands/review-fresh.md.adk-bak"; echo 'our team rule' >> "$TE/.claude/commands/review-fresh.md"
 uninstall "$TE" --yes
 check "uninstall keeps the files you edited" "grep -q 'our team rule' '$TE/docs/guides/test-a-feature.md' && grep -q 'our team rule' '$TE/.claude/commands/review-fresh.md' && grep -q 'our project overview' '$TE/AGENTS.md'"
-check "... and removes the ones you left alone" "[ ! -e '$TE/.claude/commands/fill-agents.md' ] && [ ! -e '$TE/docs/guides/develop-a-feature.md' ]"
+check "... and removes the ones you left alone" "[ ! -e '$TE/.claude/commands/fill-agents.md' ] && [ ! -e '$TE/docs/guides/develop-a-feature.md' ] && [ ! -e '$TE/.claude/settings.json' ]"
 
 echo "=== D) graphify stays on where it was on, with or without the flag ==="
 T3="$(newdir)"
@@ -198,6 +204,7 @@ echo "=== E) uninstall round-trip ==="
 uninstall "$T" --yes
 check "AGENTS.md removed"                   "[ ! -f '$T/AGENTS.md' ]"
 check "commands removed"                    "[ ! -d '$T/.claude/commands' ]"
+check "settings.json with your keys stays, minus the kit's" "json '$T/.claude/settings.json' 'd[\"permissions\"][\"allow\"] == [\"Bash(ls:*)\"] and \"env\" not in d'"
 check "config removed"                      "[ ! -f '$T/.ai-dev-kit-config' ]"
 check "gitignore block removed"             "! grep -q 'ai-dev-kit:gitignore' '$T/.gitignore' 2>/dev/null"
 check "CI workflow removed"                 "[ ! -f '$T/.github/workflows/openspec-validate.yml' ]"
@@ -341,21 +348,40 @@ check "generated files are not owner-only"  "[ \"\$(ls -l '$T9/.claude/commands/
 check "existing AGENTS.md never overwritten" "[ \"\$(cat '$T9/AGENTS.md')\" = 'my agents file' ]"
 check "--yes keeps a guide you already have" "[ \"\$(cat '$T9/docs/guides/develop-a-feature.md')\" = 'my guide' ]"
 check "--yes keeps a command you already have" "[ \"\$(cat '$T9/.claude/commands/pr-review.md')\" = 'my command' ]"
-check "--yes keeps your settings.json"      "[ \"\$(cat '$T9/.claude/settings.json')\" = '{\"mine\":true}' ]"
-check "nothing is backed up when nothing is replaced" "[ -z \"\$(find '$T9' -name '*.adk-bak' ! -name 'CLAUDE.md.adk-bak')\" ]"
+check "your settings.json gains one key and loses none" "json '$T9/.claude/settings.json' 'd == {\"mine\": True, \"env\": {\"PONYTAIL_DEFAULT_MODE\": \"off\"}}'"
+check "only the two merged files are backed up" "[ \"\$(cd '$T9' && find . -name '*.adk-bak' | sort | tr '\n' ' ')\" = './.claude/settings.json.adk-bak ./CLAUDE.md.adk-bak ' ]"
 check "kept files are not claimed in the manifest" "! grep -qxE 'AGENTS\\.md|docs/guides/develop-a-feature\\.md|\\.claude/commands/pr-review\\.md|\\.claude/settings\\.json' '$T9/.ai-dev-kit-manifest'"
 check "the files next to them are still written" "[ -f '$T9/docs/guides/test-a-feature.md' ] && [ -f '$T9/.claude/commands/deep-test.md' ]"
 check "CLAUDE.md merged, not replaced"      "[ \"\$(head -n1 '$T9/CLAUDE.md')\" = '@AGENTS.md' ] && grep -q 'my claude notes' '$T9/CLAUDE.md'"
 before="$(snapshot "$T9")"; scaffold "$T9"
 check "a second run changes nothing there"  "[ \"\$before\" = \"\$(snapshot '$T9')\" ]"
 uninstall "$T9" --yes
-check "uninstall leaves the files it never owned" "[ \"\$(cat '$T9/docs/guides/develop-a-feature.md')\" = 'my guide' ] && [ \"\$(cat '$T9/.claude/commands/pr-review.md')\" = 'my command' ] && [ \"\$(cat '$T9/.claude/settings.json')\" = '{\"mine\":true}' ]"
+check "uninstall leaves the files it never owned" "[ \"\$(cat '$T9/docs/guides/develop-a-feature.md')\" = 'my guide' ] && [ \"\$(cat '$T9/.claude/commands/pr-review.md')\" = 'my command' ]"
+check "uninstall gives your settings.json back byte for byte" "[ \"\$(cat '$T9/.claude/settings.json')\" = '{\"mine\":true}' ] && [ ! -e '$T9/.claude/settings.json.adk-bak' ]"
 check "uninstall keeps your CLAUDE.md text" "[ \"\$(cat '$T9/CLAUDE.md')\" = 'my claude notes' ]"
 check "... and its permissions, and your .gitignore" "[ \"\$(ls -l '$T9/CLAUDE.md' | cut -c1-10)\" = '-rw-rw-r--' ] && [ \"\$(cat '$T9/.gitignore')\" = 'node_modules/' ]"
 check "uninstall keeps your AGENTS.md"      "[ \"\$(cat '$T9/AGENTS.md')\" = 'my agents file' ]"
 T9b="$(newdir)"; printf 'my agents file\n' > "$T9b/AGENTS.md"; ln -s AGENTS.md "$T9b/CLAUDE.md"
 scaffold "$T9b"
 check "a symlinked CLAUDE.md is left alone" "[ -L '$T9b/CLAUDE.md' ] && [ \"\$(cat '$T9b/AGENTS.md')\" = 'my agents file' ]"
+T9s="$(newdir)"; mkdir -p "$T9s/.claude"          # committed by a team: already says off, laid out its own way
+printf '{ "permissions": {"allow": []},\n      "env": {"PONYTAIL_DEFAULT_MODE": "off", "TZ": "UTC"} }\n' > "$T9s/.claude/settings.json"
+before="$(cksum < "$T9s/.claude/settings.json")"
+WANT_HOOKS="" scaffold "$T9s"
+check "a settings.json that already says off keeps its bytes" "[ \"$before\" = \"\$(cksum < '$T9s/.claude/settings.json')\" ] && [ ! -e '$T9s/.claude/settings.json.adk-bak' ]"
+uninstall "$T9s" --yes
+check "... and uninstall leaves it alone"   "[ \"$before\" = \"\$(cksum < '$T9s/.claude/settings.json')\" ]"
+T9f="$(newdir)"; mkdir -p "$T9f/.claude"; printf '{"env":{"PONYTAIL_DEFAULT_MODE":"full"}}\n' > "$T9f/.claude/settings.json"
+scaffold "$T9f"
+check "a mode you set yourself is not overridden" "[ \"\$(cat '$T9f/.claude/settings.json')\" = '{\"env\":{\"PONYTAIL_DEFAULT_MODE\":\"full\"}}' ]"
+T9e="$(newdir)"; mkdir -p "$T9e/.claude"; printf '{"mine":true}\n' > "$T9e/.claude/settings.json"
+scaffold "$T9e"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["added_later"]=1; json.dump(d,open(p,"w"))' "$T9e/.claude/settings.json"
+uninstall "$T9e" --yes
+check "what you add after setup survives uninstall" "json '$T9e/.claude/settings.json' 'd == {\"mine\": True, \"added_later\": 1}' && [ ! -e '$T9e/.claude/settings.json.adk-bak' ]"
+T9m="$(newdir)"; mkdir -p "$T9m/.claude"; printf '{ this is not json\n' > "$T9m/.claude/settings.json"
+scaffold "$T9m"
+check "an unparsable settings.json is left alone" "[ \"\$(cat '$T9m/.claude/settings.json')\" = '{ this is not json' ]"
 T10="$(newdir)"; mkdir -p "$T10/docs/guides"; printf 'my guide\n' > "$T10/docs/guides/develop-a-feature.md"
 ON_CONFLICT=backup scaffold "$T10"
 check "--on-conflict=backup replaces a file and keeps a backup" "[ \"\$(cat '$T10/docs/guides/develop-a-feature.md.adk-bak')\" = 'my guide' ] && [ \"\$(cat '$T10/docs/guides/develop-a-feature.md')\" != 'my guide' ] && grep -qx 'docs/guides/develop-a-feature.md' '$T10/.ai-dev-kit-manifest'"
@@ -474,6 +500,9 @@ if STUB_CLAUDE_PLUGINS="superpowers@claude-plugins-official" setup "$T14b" --age
 check "superpowers not installed twice"     "grep -q 'Superpowers already installed' '$LOG' && ! called 'claude plugin install superpowers'"
 T15="$(newdir)"; : > "$CALLS"
 if setup "$T15" --agents=claude; then ok "default setup exits 0"; else fail "default setup exits 0"; fi
+check "default: ponytail off, no model pinned" "json '$T15/.claude/settings.json' 'd[\"env\"] == {\"PONYTAIL_DEFAULT_MODE\": \"off\"} and \"model\" not in d'"
+setup "$T15" --agents=claude --claude-model=claude-test-9 || fail "setup --claude-model exits 0"
+check "--claude-model: pinned on request"   "json '$T15/.claude/settings.json' 'd[\"model\"] == \"claude-test-9\" and d[\"env\"] == {\"PONYTAIL_DEFAULT_MODE\": \"off\"}'"
 check "default: no graphify, no hooks"      "! called graphify && [ ! -e '$T15/.claude/hooks' ] && grep -qx 'GRAPHIFY=' '$T15/.ai-dev-kit-config'"
 check "default: only Claude files"          "[ ! -e '$T15/.codex' ] && [ ! -e '$T15/.github/copilot-instructions.md' ]"
 T16="$(newdir)"; : > "$CALLS"

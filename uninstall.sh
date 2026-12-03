@@ -5,7 +5,8 @@
 #   - Restores any file the kit backed up to *.adk-bak (returns your original).
 #   - Removes files the kit created (precisely, from .ai-dev-kit-manifest), except the
 #     ones you changed afterwards (a filled-in AGENTS.md, an edited guide): those stay.
-#   - Strips legacy kit MCP entries (keeping your own) and guardrail-hook entries.
+#   - Strips legacy kit MCP entries (keeping your own), guardrail-hook entries and the
+#     keys the kit merged into .claude/settings.json (your own keys stay).
 #   - Removes the kit's managed .gitignore block (leaves your other entries).
 #   - Removes only the kit-created global Codex prompts (marker-checked). They are
 #     user-global, so other projects set up with the kit lose them too (re-run setup there).
@@ -83,6 +84,7 @@ remove_managed() {
   local rel="$1" abs bak
   case "$rel" in ""|/*|*..*) log_warn "skipping unsafe manifest path: '$rel'"; return 0 ;; esac
   if [ "$rel" = "CLAUDE.md" ]; then remove_claude_md; return 0; fi
+  if [ "$rel" = ".claude/settings.json" ] && has_cmd python3; then return 0; fi   # remove_claude_settings did it
   abs="$TARGET_DIR/$rel"; bak="$TARGET_DIR/$rel.adk-bak"
   if [ -e "$bak" ]; then
     if is_dry; then log_info "[dry] restore $rel (from .adk-bak)"; return 0; fi
@@ -210,6 +212,22 @@ remove_hooks() {
     && log_success "stripped ai-dev-kit hooks from settings.json" || true
 }
 
+# .claude/settings.json is a merge target too: the kit added env.PONYTAIL_DEFAULT_MODE
+# (and a model, on request) to a file that may hold your own keys. Take those out again
+# and keep everything else; a file that then equals its backup gets the backup's bytes.
+remove_claude_settings() {
+  local rel=".claude/settings.json" owned=""
+  [ -f "$TARGET_DIR/$rel" ] || return 0
+  has_cmd python3 || return 0            # without it, the manifest rule in remove_managed applies
+  if grep -qxF "$rel" "$TARGET_DIR/.ai-dev-kit-manifest" 2>/dev/null; then owned=1; fi
+  if [ -z "$owned" ] && [ ! -e "$TARGET_DIR/$rel.adk-bak" ]; then return 0; fi   # never changed by the kit
+  if is_dry; then log_info "[dry] take ai-dev-kit's keys out of $rel"; return 0; fi
+  # shellcheck disable=SC2086
+  python3 "$ADK_ROOT/lib/settings_merge.py" remove "$TARGET_DIR/$rel" ${owned:+--owned} || true
+  if [ -e "$TARGET_DIR/$rel" ]; then log_success "took ai-dev-kit's keys out of $rel (yours kept)"
+  else log_success "removed $rel"; fi
+}
+
 # Remove the MCP server entries the kit added, from .ai-dev-kit-mcp ledger:
 #   JSON files (.mcp.json / .vscode/mcp.json): remove just our server key (keep user's).
 #   Codex config.toml: remove our managed [mcp_servers.<name>] block.
@@ -333,6 +351,7 @@ main() {
   fi
 
   remove_hooks
+  remove_claude_settings
   remove_mcp                 # legacy: kit versions before OpenSpec added MCP servers
   remove_openspec_skills
   remove_project_files

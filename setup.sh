@@ -14,7 +14,7 @@ export ADK_ROOT
 TARGET_DIR="$(pwd)"
 ASSUME_YES=""; QUIET=""; DRY_RUN=""
 AGENTS_ARG=""
-CLAUDE_MODEL="claude-opus-4-8"
+CLAUDE_MODEL=""                     # pinned only on request: --claude-model=NAME
 CODEX_MODEL="gpt-5.5"
 CODEX_REASONING="high"
 WANT_SUPERPOWERS_ARG="ask"          # ask | yes | no
@@ -44,7 +44,8 @@ OpenSpec (spec layer). Each has an opt-out below.
 
 Options:
   --agents=LIST               Comma list of: claude,codex,copilot (default: prompt)
-  --claude-model=NAME         Default Claude model      (default: claude-opus-4-8)
+  --claude-model=NAME         Pin a Claude model in .claude/settings.json
+                              (default: none - Claude Code's own choice applies)
   --codex-model=NAME          Default Codex/GPT model    (default: gpt-5.5)
   --codex-reasoning=LEVEL     Codex reasoning effort     (default: high)
   --superpowers               Install Superpowers without asking
@@ -213,7 +214,7 @@ main() {
   [ -n "${EN_CLAUDE:-}${EN_CODEX:-}${EN_COPILOT:-}" ] || die "No agents selected; nothing to do."
   # Models are NOT prompted for (a free-text answer is easy to fumble with a y/n reflex).
   # They come from defaults or --claude-model= / --codex-model=; the chosen value is logged below.
-  [ -n "${EN_CLAUDE:-}" ] && log_dim "Claude model: $CLAUDE_MODEL (change with --claude-model=NAME)"
+  [ -n "${EN_CLAUDE:-}" ] && log_dim "Claude model: ${CLAUDE_MODEL:-not pinned} (pin one with --claude-model=NAME)"
   [ -n "${EN_CODEX:-}" ]  && log_dim "Codex model:  $CODEX_MODEL (change with --codex-model=NAME)"
   decide_superpowers
   decide_gitignore
