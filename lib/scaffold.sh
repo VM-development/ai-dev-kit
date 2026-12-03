@@ -22,12 +22,13 @@ _PRIOR_MANIFEST=""   # the manifest of the last run
 _PRIOR_SUMS=""       # its "sum <cksum> <path>" lines
 _LEGACY_SUMS=""      # the same for files that older kit versions wrote (lib/legacy-sums.txt)
 _WROTE=""            # paths written in this run, one per line
+_YOURS=""            # paths the kit created and found changed in this run: kept as yours
 _load_prior_manifest() {
   local m="$TARGET_DIR/.ai-dev-kit-manifest"
   if [ -f "$m" ]; then _PRIOR_MANIFEST="$(cat "$m")"; else _PRIOR_MANIFEST=""; fi
   _PRIOR_SUMS="$(grep '^sum ' "$TARGET_DIR/.ai-dev-kit-config" 2>/dev/null || true)"
   _LEGACY_SUMS="$(grep '^sum ' "$ADK_ROOT/lib/legacy-sums.txt" 2>/dev/null || true)"
-  _WROTE=""
+  _WROTE=""; _YOURS=""
 }
 
 # _kit_owns <project-relative-path> : true if a PRIOR run created this file.
@@ -78,6 +79,7 @@ should_write() {
   if _kit_owns "$rel"; then
     _unedited "$abs" "$rel" && return 0
     whose="changed since ai-dev-kit wrote it"
+    _YOURS="$_YOURS"$'\n'"$rel"
     [ "$policy" = prompt ] && policy=skip       # not asked again on every run
   fi
   [ "$policy" = prompt ] && [ -n "${ASSUME_YES:-}" ] && policy=skip
@@ -257,20 +259,29 @@ resolve_local_mode() {
 #   OPENSPEC=1  an older kit version put the /openspec-* skills into this project, so
 #               uninstall removes them. This version installs no skills and never sets
 #               it; it only carries the line forward.
+#   AGENTS=...  the agents this project was set up for (update.sh scaffolds for the same).
 #   sum <cksum> <path>  a file in the manifest, as the kit last wrote it. One written in
 #               this run gets a fresh checksum; one that was kept carries its old line,
-#               so a file you changed keeps counting as changed.
+#               so a file you changed keeps counting as changed. A file from an older
+#               kit that was found changed has no line to carry and is marked "edited",
+#               which no checksum equals - so uninstall keeps it too.
 config_step() {
   local cfg="$TARGET_DIR/.ai-dev-kit-config" rel owned=""
   if grep -qx 'OPENSPEC=1' "$cfg" 2>/dev/null; then owned=1; fi
   {
     echo "GRAPHIFY=${WANT_GRAPHIFY:+1}"
     echo "OPENSPEC=${owned:+1}"
+    echo "AGENTS=${ADK_AGENTS:-}"
     while IFS= read -r rel; do
       [ -f "$TARGET_DIR/$rel" ] || continue
       case $'\n'"$_WROTE"$'\n' in
-        *$'\n'"$rel"$'\n'*) echo "sum $(file_sum "$TARGET_DIR/$rel") $rel" ;;
-        *) printf '%s\n' "$_PRIOR_SUMS" | awk -v p="$rel" '$3 == p { print; exit }' ;;
+        *$'\n'"$rel"$'\n'*) echo "sum $(file_sum "$TARGET_DIR/$rel") $rel"; continue ;;
+      esac
+      case $'\n'"$_PRIOR_SUMS"$'\n' in
+        *" $rel"$'\n'*) printf '%s\n' "$_PRIOR_SUMS" | awk -v p="$rel" '$3 == p { print; exit }'; continue ;;
+      esac
+      case $'\n'"$_YOURS"$'\n' in
+        *$'\n'"$rel"$'\n'*) echo "sum edited $rel" ;;
       esac
     done < "$(_manifest)"
   } > "$cfg"
@@ -331,6 +342,7 @@ _retire_process_hooks() {
       rm -f "$TARGET_DIR/$rel"
       log_info "$rel removed - the process hooks are retired."
     else
+      _YOURS="$_YOURS"$'\n'"$rel"
       log_warn "$rel is retired and no longer wired. You changed it, so the file is kept."
     fi
   done

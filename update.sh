@@ -237,9 +237,17 @@ fi
 #    runs, for the agents the manifest shows, keeping every file that is yours.
 MANIFEST="$TARGET_DIR/.ai-dev-kit-manifest"
 if [ -f "$MANIFEST" ]; then
-  EN_CLAUDE="";  if grep -qE '^(CLAUDE\.md$|\.claude/)' "$MANIFEST"; then EN_CLAUDE=1; fi
-  EN_CODEX="";   if grep -qx '.codex/config.toml' "$MANIFEST" && [ -f "$TARGET_DIR/.codex/config.toml" ]; then EN_CODEX=1; fi
-  EN_COPILOT=""; if grep -qE '^\.github/(copilot-instructions\.md$|prompts/)' "$MANIFEST"; then EN_COPILOT=1; fi
+  EN_CLAUDE=""; EN_CODEX=""; EN_COPILOT=""
+  SETUP_AGENTS="$(_cfg AGENTS)"
+  if [ -n "$SETUP_AGENTS" ]; then                 # what setup recorded
+    case ",$SETUP_AGENTS," in *,claude,*)  EN_CLAUDE=1 ;; esac
+    case ",$SETUP_AGENTS," in *,codex,*)   EN_CODEX=1 ;; esac
+    case ",$SETUP_AGENTS," in *,copilot,*) EN_COPILOT=1 ;; esac
+  else                                            # an older kit recorded none: read them off its files
+    if grep -qE '^(CLAUDE\.md$|\.claude/)' "$MANIFEST"; then EN_CLAUDE=1; fi
+    if grep -qx '.codex/config.toml' "$MANIFEST" && [ -f "$TARGET_DIR/.codex/config.toml" ]; then EN_CODEX=1; fi
+    if grep -qE '^\.github/(copilot-instructions\.md$|prompts/)' "$MANIFEST"; then EN_COPILOT=1; fi
+  fi
   if is_dry; then
     log_step "Project files"
     log_dim "[dry] refresh the kit's own files for:${EN_CLAUDE:+ claude}${EN_CODEX:+ codex}${EN_COPILOT:+ copilot} (yours are kept)"

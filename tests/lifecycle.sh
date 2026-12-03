@@ -692,6 +692,10 @@ for f in docs/guides/develop-a-feature.md docs/guides/test-a-feature.md .github/
 done
 upgrade "$TL3"
 check "a stale manifest does not make the kit replace a team's files" "[ \"\$(cat '$TL3/docs/guides/develop-a-feature.md' '$TL3/docs/guides/test-a-feature.md' '$TL3/.github/workflows/openspec-validate.yml' | sort -u)\" = 'the team wrote this' ]"
+uninstall "$TL3" --yes
+check "... nor remove them on uninstall"    "[ \"\$(cat '$TL3/docs/guides/develop-a-feature.md' '$TL3/docs/guides/test-a-feature.md' '$TL3/.github/workflows/openspec-validate.yml' | sort -u)\" = 'the team wrote this' ]"
+uninstall "$TL2" --yes
+check "uninstall after an upgrade keeps what you had edited" "grep -q 'our team rule' '$TL2/docs/guides/test-a-feature.md' && grep -q 'our own step' '$TL2/.github/workflows/openspec-validate.yml' && [ ! -e '$TL2/docs/guides/develop-a-feature.md' ]"
 TL4="$(newdir)"; legacy "$TL4"                  # ... upgraded by update.sh instead of a setup run
 update "$TL4" --yes
 check "update.sh: guides and CI check refreshed" "same '$TL4' '$NEW' docs/guides/develop-a-feature.md && same '$TL4' '$NEW' docs/guides/test-a-feature.md && same '$TL4' '$NEW' .github/workflows/openspec-validate.yml"
@@ -702,6 +706,10 @@ check "update.sh: the run after changes nothing" "[ \"\$before\" = \"\$(snapshot
 TL5="$(newdir)"; legacy "$TL5"; before="$(snapshot "$TL5")"
 update "$TL5" --dry-run
 check "update.sh --dry-run: the project is left as it is" "[ \"\$before\" = \"\$(snapshot '$TL5')\" ]"
+TL7="$(newdir)"; mkdir -p "$TL7/.codex"; printf 'model = "ours"\n' > "$TL7/.codex/config.toml"   # set up for three agents,
+scaffold "$TL7"; before="$(snapshot "$TL7")"                                                       # with a Codex config of its own
+update "$TL7" --yes
+check "update.sh: the agents are the ones setup was run with" "[ \"\$before\" = \"\$(snapshot '$TL7')\" ] && grep -q -- '--agents=claude,codex,copilot\$' '$TL7/docs/guides/develop-a-feature.md'"
 TL6="$(newdir)"; GITIGNORE_GENERATED=1 scaffold "$TL6"; before="$(cksum < "$TL6/.gitignore")"
 update "$TL6" --yes
 check "update.sh: a project in --gitignore mode stays in it" "[ \"$before\" = \"\$(cksum < '$TL6/.gitignore')\" ]"
