@@ -731,6 +731,10 @@ check "... and the copy already in ~/.local/bin is not downloaded again" "! call
 : > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 update "$T17" --yes
 check "... and on update.sh"                "grep -q '@fission-ai/openspec@3.2.1\$' '$W17' && ! called 'installer OPENSPEC_VERSION=$PIN' && grep -q 'OpenSpec 3.2.1' '$LOG'"
 check "update.sh: another copy first on your PATH is reported, not hidden" "grep -q 'comes first on your PATH' '$LOG' && ! grep -q 'is at the pinned version' '$LOG'"
+T17s="$(newdir)"; scaffold "$T17s"; mkdir -p "$T17s/.home/.local/bin"       # the copy on your PATH is right; an old one sits in ~/.local/bin
+printf '#!/bin/sh\n[ "$1" = --version ] && echo 1.0.0\n' > "$T17s/.home/.local/bin/openspec"; chmod +x "$T17s/.home/.local/bin/openspec"
+: > "$CALLS"; update "$T17s" --yes
+check "update.sh: a stale copy off your PATH does not make it report the wrong version" "! grep -q 'is still' '$LOG' && grep -q 'OpenSpec $PIN is installed' '$LOG' && ! called 'installer'"
 T17c="$(newdir)"; cp -R "$T17/." "$T17c/"; find "$T17c" -name '.ai-dev-kit-*' -delete; rm -rf "$T17c/.home"   # a teammate's clone
 : > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 setup "$T17c" --agents=claude --no-superpowers --no-ponytail || fail "teammate setup exits 0"
 check "a teammate gets the version the committed CI check names" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17c/.github/workflows/openspec-validate.yml'"
