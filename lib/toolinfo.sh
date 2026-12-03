@@ -14,13 +14,13 @@ _ti() {  # <what> <config/data> <common use>
 tool_info() {
   case "$1" in
     superpowers)
-      _ti "dev methodology - makes the agent brainstorm -> plan -> TDD -> review, not dump code" \
+      _ti "design, plan, implementation and code review - the steps of the medium and large lanes" \
           "per-user Claude plugin (no project files); '/reload-plugins' or restart to activate" \
-          "just ask for a feature; it clarifies + plans + writes tests first" ;;
+          "nothing to type: CLAUDE.md names the skill for each step of a lane" ;;
     ponytail)
-      _ti "minimal-code skill - laziest solution that works: YAGNI, stdlib/native first" \
-          "per-user plugin, installed through each agent's plugin CLI; restart the agent to activate" \
-          "automatic on coding tasks; /ponytail-review a diff; /ponytail-audit the repo; /ponytail off" ;;
+      _ti "over-engineering review - what in a diff can be deleted or made simpler" \
+          "per-user plugin; its always-on mode is off here (env.PONYTAIL_DEFAULT_MODE in .claude/settings.json)" \
+          "/ponytail-review on a diff - /ponytail-audit for the whole repo - /ponytail to turn the mode on for yourself" ;;
     openspec)
       _ti "the main spec (what the system does today) + a record of each large change" \
           "openspec/specs/ + openspec/changes/<id>/ in the project; the CLI only, at the version the CI check pins" \
@@ -36,6 +36,6 @@ tool_info() {
     commands)
       _ti "reusable slash commands - reviews, tests, reports, AGENTS.md upkeep" \
           ".claude/commands/ (Claude) - ~/.codex/prompts/ (Codex, /prompts:NAME) - .github/prompts/ (Copilot IDE chat)" \
-          "/verify-feature after coding - /security-audit (no API key) - /pr-review <PR#>; guide: docs/guides/develop-a-feature.md" ;;
+          "/fill-agents first - /pr-review <PR#> - /security-audit - /verify-feature as an optional deeper pass; guide: docs/guides/develop-a-feature.md" ;;
   esac
 }

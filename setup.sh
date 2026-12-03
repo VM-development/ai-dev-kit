@@ -17,7 +17,7 @@ AGENTS_ARG=""
 CLAUDE_MODEL=""                     # pinned only on request: --claude-model=NAME
 CODEX_MODEL="gpt-5.5"
 CODEX_REASONING="high"
-WANT_SUPERPOWERS_ARG="ask"          # ask | yes | no
+WANT_SUPERPOWERS_ARG="yes"          # yes | no  (--no-superpowers)
 WANT_PONYTAIL=1                     # default methodology tool; --no-ponytail opts out
 WANT_OPENSPEC=1                     # default spec layer; --no-openspec opts out
 WANT_GRAPHIFY=""                    # optional extra; --with-graphify opts in
@@ -26,7 +26,6 @@ GITIGNORE_GENERATED=""
 NO_GITIGNORE=""
 ON_CONFLICT="prompt"            # prompt | backup | skip | overwrite
 WANT_HOOKS=""; NO_EXTRAS=""
-SUPERPOWERS_REPO="https://github.com/obra/superpowers"
 SUPERPOWERS_MARKETPLACE="obra/superpowers-marketplace"
 # shellcheck source=/dev/null
 . "$ADK_ROOT/lib/install_openspec.sh"     # sets ADK_OPENSPEC_VERSION, the pinned default
@@ -39,8 +38,10 @@ Usage: ./setup.sh [TARGET_DIR] [options]
 
   TARGET_DIR                  Project to configure (default: current directory)
 
-Default methodology tools: Superpowers (workflow), ponytail (minimal code),
-OpenSpec (spec layer). Each has an opt-out below.
+Default tools, one job each: Superpowers (design, plan, implementation, code review),
+ponytail (over-engineering review), OpenSpec (the main spec + a record of each large
+change). Work is routed into four lanes - small, medium, large, experiment - which
+CLAUDE.md describes after setup. Each tool has an opt-out below.
 
 Options:
   --agents=LIST               Comma list of: claude,codex,copilot (default: prompt)
@@ -48,8 +49,9 @@ Options:
                               (default: none - Claude Code's own choice applies)
   --codex-model=NAME          Default Codex/GPT model    (default: gpt-5.5)
   --codex-reasoning=LEVEL     Codex reasoning effort     (default: high)
-  --superpowers               Install Superpowers without asking
-  --no-superpowers            Never install Superpowers
+  --no-superpowers            Skip Superpowers (the medium and large lanes are made of
+                              its skills). --superpowers is accepted and changes
+                              nothing: it is installed by default
   --no-ponytail               Skip the ponytail plugin install
   --no-openspec               Skip OpenSpec install + init
   --openspec-version=X        OpenSpec version to install and to pin in the CI check
@@ -117,7 +119,7 @@ for f in log detect prompt idempotent toolinfo \
 done
 
 export ASSUME_YES QUIET DRY_RUN CLAUDE_MODEL CODEX_MODEL CODEX_REASONING \
-       GITIGNORE_GENERATED ON_CONFLICT SUPERPOWERS_REPO SUPERPOWERS_MARKETPLACE \
+       GITIGNORE_GENERATED ON_CONFLICT SUPERPOWERS_MARKETPLACE \
        WANT_GRAPHIFY NO_GRAPHIFY WANT_HOOKS WANT_PONYTAIL WANT_OPENSPEC
 
 case "$ON_CONFLICT" in
@@ -146,17 +148,10 @@ choose_agents() {
   export EN_CLAUDE EN_CODEX EN_COPILOT
 }
 
+# Superpowers is installed without asking: two of the four lanes are made of its skills.
 decide_superpowers() {
-  case "$WANT_SUPERPOWERS_ARG" in
-    yes) WANT_SUPERPOWERS=1 ;;
-    no)  WANT_SUPERPOWERS="" ;;
-    ask)
-      if confirm "Install Superpowers (skills/methodology) from $SUPERPOWERS_REPO?" y; then
-        WANT_SUPERPOWERS=1
-      else
-        WANT_SUPERPOWERS=""
-      fi ;;
-  esac
+  WANT_SUPERPOWERS=1
+  [ "$WANT_SUPERPOWERS_ARG" = no ] && WANT_SUPERPOWERS=""
   export WANT_SUPERPOWERS
 }
 
@@ -184,19 +179,20 @@ print_summary() {
   log_step "Done"
   log_info "Target: $TARGET_DIR"
   log_info "Agents: ${EN_CLAUDE:+Claude }${EN_CODEX:+Codex }${EN_COPILOT:+Copilot}"
-  log_info "Methodology:${WANT_SUPERPOWERS:+ superpowers}${WANT_PONYTAIL:+ ponytail}${WANT_OPENSPEC:+ openspec}"
+  log_info "Tools:${WANT_SUPERPOWERS:+ superpowers}${WANT_PONYTAIL:+ ponytail (review only)}${WANT_OPENSPEC:+ openspec $ADK_OPENSPEC_VERSION}"
   [ -n "${GITIGNORE_GENERATED:-}" ] && log_info "Mode: local — generated files were added to .gitignore."
   if [ -n "${WANT_GRAPHIFY:-}${WANT_HOOKS:-}" ]; then
     log_info "Extras:${WANT_GRAPHIFY:+ graphify}${WANT_HOOKS:+ hooks}"
   fi
   echo
   log_info "Next steps:"
-  log_dim "1. Edit AGENTS.md - your single source of truth for all three agents."
-  log_dim "2. Fill in the Standards section of AGENTS.md (code/commit/PR rules, tools, tests)."
-  [ -n "${EN_CODEX:-}" ]   && log_dim "3. Codex: open the project once and 'trust' it so .codex/config.toml loads."
-  [ -n "${EN_COPILOT:-}" ] && log_dim "4. Copilot: pick the model in the task model-picker; commit copilot-setup-steps.yml to the DEFAULT branch."
-  [ -n "${WANT_OPENSPEC:-}" ] && log_dim "5. Restart your agent, then plan the first sizable change: /openspec-propose \"<feature>\" (Codex: \$openspec-propose)."
-  [ -n "${WANT_GRAPHIFY:-}" ] && log_dim "6. Keep the graph fresh after edits: graphify update ."
+  log_dim "- Restart your agent, so that the plugins load."
+  log_dim "- Fill in AGENTS.md - run /fill-agents: project rules, commands, contracts, risk areas."
+  log_dim "- Then ask for work as usual. The agent names the lane first (\"Lane: small, because ...\")"
+  log_dim "  and proceeds. How the lanes work: docs/guides/develop-a-feature.md"
+  [ -n "${EN_CODEX:-}" ]   && log_dim "- Codex: open the project once and 'trust' it so .codex/config.toml loads."
+  [ -n "${EN_COPILOT:-}" ] && log_dim "- Copilot: pick the model in the task model-picker; commit copilot-setup-steps.yml to the DEFAULT branch."
+  [ -n "${WANT_GRAPHIFY:-}" ] && log_dim "- Keep the graph fresh after edits: graphify update ."
   echo
   log_dim "To undo everything ai-dev-kit added here: $ADK_ROOT/uninstall.sh \"$TARGET_DIR\""
 }

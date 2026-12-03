@@ -18,8 +18,8 @@ configure_copilot() {
         && log_success "Superpowers installed for Copilot CLI." \
         || log_warn "Could not auto-install Superpowers for the Copilot CLI."
     else
-      log_dim "Copilot CLI not found - the cloud agent can't install plugins, so the Superpowers"
-      log_dim "methodology is carried via the 'Development workflow' section baked into AGENTS.md."
+      log_dim "Copilot CLI not found - the cloud agent can't install plugins, so it follows the"
+      log_dim "four lanes written in plain steps in AGENTS.md (Development workflow)."
     fi
   fi
 }

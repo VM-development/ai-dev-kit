@@ -15,6 +15,7 @@ configure_claude() {
     log_dim  "Install it first, then re-run: https://docs.claude.com/claude-code"
   fi
 
+  local have_superpowers=""
   if [ -n "${WANT_SUPERPOWERS:-}" ]; then
     if has_cmd claude; then
       # Either marketplace counts (official or obra's) - a second copy would double every skill.
@@ -22,11 +23,13 @@ configure_claude() {
       local installed; installed="$(claude plugin list 2>/dev/null || true)"
       if [[ "$installed" == *superpowers@* ]]; then
         log_success "Superpowers already installed for Claude Code."
+        have_superpowers=1
       else
         log_info "Installing Superpowers plugin for Claude Code..."
         claude plugin marketplace add "$SUPERPOWERS_MARKETPLACE" </dev/null >/dev/null 2>&1 || true
         if claude plugin install superpowers@superpowers-marketplace </dev/null >/dev/null 2>&1; then
           log_success "Superpowers installed. Run '/reload-plugins' (or restart) to activate."
+          have_superpowers=1
         else
           log_warn "Auto-install failed. In a Claude Code session run:"
           log_dim   "/plugin install superpowers@claude-plugins-official"
@@ -36,5 +39,9 @@ configure_claude() {
     else
       log_warn "Skipping Superpowers - Claude Code CLI not available."
     fi
+  fi
+  # Whatever the reason it is absent, say what that costs.
+  if [ -z "$have_superpowers" ]; then
+    log_warn "Without Superpowers the medium and large lanes cannot run as CLAUDE.md describes them: their steps are its skills."
   fi
 }

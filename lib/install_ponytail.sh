@@ -16,6 +16,23 @@ _ADK_INSTALL_PONYTAIL_SOURCED=1
 
 PONYTAIL_REPO="${ADK_PONYTAIL_REPO:-https://github.com/DietrichGebert/ponytail}"
 PONYTAIL_SRC="${PONYTAIL_REPO#https://github.com/}"   # owner/repo shorthand the plugin CLIs take
+# Before this version ponytail kept its on/off mode in one file for the whole machine, so
+# a subagent could run with the mode another project left on, whatever this project's
+# settings.json says. From it on, the mode is kept per project (ponytail release notes).
+PONYTAIL_PER_PROJECT_MODE="4.10.3"
+
+# The installed version, from Claude Code's plugin registry ("" when it cannot be read).
+_ponytail_version() {
+  has_cmd python3 || return 0
+  python3 -c 'import json, sys
+print(json.load(open(sys.argv[1]))["plugins"]["ponytail@ponytail"][0].get("version", ""))' \
+    "$1/installed_plugins.json" 2>/dev/null || true
+}
+
+# _version_lt <a> <b> : true when dotted version a is older than b.
+_version_lt() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -n1)" = "$1" ]
+}
 
 _ponytail_manual_note() {
   log_dim "Install it yourself, then restart Claude Code:"
@@ -161,12 +178,22 @@ install_ponytail() {
   local cdir_root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   local pdir="${ADK_CLAUDE_PLUGINS_DIR:-$cdir_root/plugins}"
   local settings="${ADK_CLAUDE_SETTINGS:-$cdir_root/settings.json}"
-  local rc=0
+  local rc=0 ver
 
   # --- Claude Code ---
   if [ -n "${EN_CLAUDE:-}" ]; then
     if _ponytail_registered "$pdir"; then
-      log_success "ponytail already installed for Claude Code."
+      # An installed copy is brought up to date: the review skills improve, and so did
+      # where the mode is kept (see PONYTAIL_PER_PROJECT_MODE).
+      if has_cmd claude; then
+        claude plugin marketplace update ponytail </dev/null >/dev/null 2>&1 || true
+        claude plugin update ponytail@ponytail </dev/null >/dev/null 2>&1 || true
+      fi
+      ver="$(_ponytail_version "$pdir")"
+      log_success "ponytail is installed for Claude Code${ver:+ ($ver)}."
+      if [ -n "$ver" ] && _version_lt "$ver" "$PONYTAIL_PER_PROJECT_MODE"; then
+        log_warn "ponytail $ver keeps its mode in one file for the whole machine: a subagent here can still run with ponytail on if another project left it on. From $PONYTAIL_PER_PROJECT_MODE the mode is kept per project - update: claude plugin update ponytail@ponytail"
+      fi
     else
       _ponytail_claude_cli || rc=$?
       case "$rc" in

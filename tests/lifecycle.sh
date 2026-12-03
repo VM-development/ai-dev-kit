@@ -91,7 +91,7 @@ mkdir -p "\$HOME"
 for f in log detect prompt idempotent toolinfo install_openspec install_ponytail scaffold; do
   . "$KIT/lib/\$f.sh"
 done
-{ $*; } >/dev/null 2>&1
+{ $*; } >"${KIT_LOG:-/dev/null}" 2>&1
 SH
 }
 # scaffold <target> : the scaffolding step alone. OSPEC=1 runs the OpenSpec step first, as
@@ -108,6 +108,12 @@ json()      { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.e
 committed() { ( cd "$1" && find . \( -path ./.home -o -path ./.codex-home -o -path ./graphify-out \) -prune -o \
                   -type f ! -name '.ai-dev-kit-*' ! -name '*.adk-bak' -exec cksum {} + | sort -k3 ); }
 gitc()      { git -C "$1" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q -m init; }
+# notty <command...> : run it in a session of its own, so it has no terminal to ask on
+# and every prompt takes its default instead of waiting for you.
+notty()     { python3 -c 'import os, sys
+try: os.setsid()
+except OSError: pass
+os.execvp(sys.argv[1], sys.argv[1:])' "$@" </dev/null; }
 ROOT="$(mktemp -d)"                          # every scratch project lives under here
 newdir()    { mktemp -d "$ROOT/p.XXXXXX"; }
 
@@ -371,8 +377,12 @@ check "no plugin CLI: cache copy without .git" "[ -f '$P7/cache/ponytail/ponytai
 check "no plugin CLI: registry entry (format v2)" "python3 -c \"import json;d=json.load(open('$P7/installed_plugins.json'));assert d['version']==2 and d['plugins']['ponytail@ponytail'][0]['version']=='9.9.9'\""
 check "no plugin CLI: plugin enabled"       "python3 -c \"import json;assert json.load(open('$T7/.home/settings.json'))['enabledPlugins']['ponytail@ponytail'] is True\""
 check "no plugin CLI: your settings kept + backed up" "grep -q '\"model\": \"mine\"' '$T7/.home/settings.json' && [ -f '$T7/.home/settings.json.adk-bak' ]"
-: > "$CALLS"; kit "$T7" install_ponytail
-check "already registered: nothing is re-run" "! grep -q '^claude ' '$CALLS'"
+: > "$CALLS"; KIT_LOG="$LOG" kit "$T7" install_ponytail
+check "already installed: updated, not installed again" "called 'claude plugin update ponytail@ponytail' && ! called 'claude plugin install'"
+check "a current ponytail draws no warning" "! grep -q '4.10.3' '$LOG'"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["plugins"]["ponytail@ponytail"][0]["version"]="4.8.4"; json.dump(d,open(p,"w"))' "$P7/installed_plugins.json"
+KIT_LOG="$LOG" kit "$T7" install_ponytail
+check "ponytail before 4.10.3: told why to update" "grep -q 'ponytail 4.8.4' '$LOG' && grep -q '4.10.3' '$LOG' && grep -q 'subagent' '$LOG'"
 T8="$(newdir)"; mkdir -p "$T8/.home/plugins"; printf '{"version":3,"plugins":{}}\n' > "$T8/.home/plugins/installed_plugins.json"
 ( PATH="$OLDCLI:$PATH" ADK_PONYTAIL_REPO="$SRC" EN_CODEX="" EN_COPILOT="" kit "$T8" install_ponytail )
 check "unknown registry format untouched"   "[ \"\$(cat '$T8/.home/plugins/installed_plugins.json')\" = '{\"version\":3,\"plugins\":{}}' ] && [ ! -d '$T8/.home/plugins/cache' ]"
@@ -587,6 +597,11 @@ if STUB_CLAUDE_PLUGINS="superpowers@claude-plugins-official" setup "$T14b" --age
 check "superpowers not installed twice"     "grep -q 'Superpowers already installed' '$LOG' && ! called 'claude plugin install superpowers'"
 T15="$(newdir)"; : > "$CALLS"
 if setup "$T15" --agents=claude; then ok "default setup exits 0"; else fail "default setup exits 0"; fi
+check "the summary says how work starts"    "grep -q 'Lane: small, because' '$LOG' && grep -q '/fill-agents' '$LOG' && ! grep -q 'openspec-propose' '$LOG'"
+T15i="$(newdir)"; : > "$CALLS"                # no --yes: questions would be asked
+( cd "$T15i" && HOME="$T15i/.home" CODEX_HOME="$T15i/.codex-home" notty bash "$KIT/setup.sh" "$T15i" --agents=claude --no-gitignore --no-extras >"$LOG" 2>&1 ) || fail "setup without --yes exits 0"
+check "Superpowers is installed without asking" "called 'claude plugin install superpowers@superpowers-marketplace' && ! grep -qi 'Install Superpowers' '$LOG'"
+check "... and nothing else is asked either" "! grep -q '\[y/n\]' '$LOG'"
 check "default: ponytail off, no model pinned" "json '$T15/.claude/settings.json' 'd[\"env\"] == {\"PONYTAIL_DEFAULT_MODE\": \"off\"} and \"model\" not in d'"
 setup "$T15" --agents=claude --claude-model=claude-test-9 || fail "setup --claude-model exits 0"
 check "--claude-model: pinned on request"   "json '$T15/.claude/settings.json' 'd[\"model\"] == \"claude-test-9\" and d[\"env\"] == {\"PONYTAIL_DEFAULT_MODE\": \"off\"}'"
@@ -596,6 +611,7 @@ T16="$(newdir)"; : > "$CALLS"
 if setup "$T16" --agents=claude --no-superpowers --no-ponytail --no-openspec --with-grep --with-process-hooks; then
   ok "opt-outs + removed flags exit 0"; else fail "opt-outs + removed flags exit 0"; fi
 check "opt-outs: no installer runs"         "! grep -qE 'install|init' '$CALLS'"
+check "--no-superpowers: told which lanes need it" "grep -q 'medium and large lanes' '$LOG'"
 check "opt-outs: no OpenSpec files"         "[ ! -e '$T16/openspec' ] && [ ! -e '$T16/.github/workflows/openspec-validate.yml' ]"
 check "removed flag is announced"           "grep -q -- '--with-grep was removed' '$LOG'"
 check "the retired --with-process-hooks is announced, and installs nothing" "grep -q -- '--with-process-hooks was removed' '$LOG' && [ ! -e '$T16/.claude/hooks' ]"
@@ -603,6 +619,9 @@ check "a new project: nothing the workflow points at is missing" "! grep -q 'whi
 T16b="$(newdir)"; printf '# our own agents file\n' > "$T16b/AGENTS.md"
 setup "$T16b" --agents=claude --no-superpowers --no-ponytail --no-openspec || fail "setup beside an own AGENTS.md exits 0"
 check "an AGENTS.md without the sections the workflow points at is flagged" "grep -q 'AGENTS.md has no \"Contracts\", \"Risk areas\" and \"Hardware safety\" sections' '$LOG' && grep -q '/fill-agents' '$LOG'"
+T16c="$(newdir)"; : > "$CALLS"
+( PATH="$OLDCLI:$PATH" setup "$T16c" --agents=claude --no-ponytail --no-openspec ) || fail "setup with a failing plugin install exits 0"
+check "Superpowers could not be installed: told which lanes need it" "grep -q 'medium and large lanes' '$LOG'"
 T17="$(newdir)"; : > "$CALLS"
 if STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --no-ponytail --openspec-version=v3.2.1; then
   ok "--openspec-version exits 0"; else fail "--openspec-version exits 0"; fi
