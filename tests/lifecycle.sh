@@ -678,6 +678,11 @@ check "setup --dry-run runs no installer"   "[ ! -s '$CALLS' ]"
 before="$(snapshot "$T2")"
 uninstall "$T2" --dry-run
 check "uninstall --dry-run changes no file" "[ \"\$before\" = \"\$(snapshot '$T2')\" ]"
+T12c="$(newdir)"; printf '# my own notes\n' > "$T12c/CLAUDE.md"; scaffold "$T12c"; rm -f "$T12c/CLAUDE.md"   # you removed the merged file
+uninstall "$T12c" --dry-run
+check "uninstall --dry-run leaves the backup of your CLAUDE.md alone" "[ \"\$(cat '$T12c/CLAUDE.md.adk-bak' 2>/dev/null)\" = '# my own notes' ]"
+uninstall "$T12c" --yes
+check "uninstall puts your CLAUDE.md back when the merged one is gone" "[ \"\$(cat '$T12c/CLAUDE.md' 2>/dev/null)\" = '# my own notes' ] && [ ! -e '$T12c/CLAUDE.md.adk-bak' ]"
 
 echo "=== N) setup.sh end to end (every installer stubbed) ==="
 T14="$(newdir)"; : > "$CALLS"

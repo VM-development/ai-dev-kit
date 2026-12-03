@@ -121,7 +121,8 @@ _restore_only() {
 remove_claude_md() {
   local f="$TARGET_DIR/CLAUDE.md" tmp
   local bak="$f.adk-bak"
-  [ -f "$f" ] || { rm -f "$bak" 2>/dev/null || true; return 0; }
+  # You removed the merged file: your original comes back (as it does for settings.json).
+  [ -f "$f" ] || { if [ -e "$bak" ] && ! is_dry; then mv -f "$bak" "$f"; log_success "restored CLAUDE.md"; fi; return 0; }
   if is_dry; then log_info "[dry] strip ai-dev-kit from CLAUDE.md (preserve your edits)"; return 0; fi
   remove_block "$f" "claude-workflow" "<!--" "-->"
   remove_block "$f" "claude-notes" "<!--" "-->"
