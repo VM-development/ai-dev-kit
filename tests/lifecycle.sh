@@ -524,6 +524,7 @@ check "uninstall does not put an old backup over a prompt you rewrote" "[ \"\$(c
 T9z="$(newdir)"; scaffold "$T9z"; rm -f "$T9z/.codex-home/prompts/deep-test.md"
 update "$T9z" --yes
 check "update.sh does not bring back a Codex prompt you removed" "[ ! -e '$T9z/.codex-home/prompts/deep-test.md' ] && [ -f '$T9z/.codex-home/prompts/pr-review.md' ]"
+check "... and says so, as it does for a project file" "grep -q 'prompts/deep-test.md was removed' '$LOG'"
 scaffold "$T9z"
 check "... setup does"                      "[ -f '$T9z/.codex-home/prompts/deep-test.md' ]"
 check "the commands whose Codex prompts this project got are on record" "grep -q '^CODEX_PROMPTS=.*deep-test' '$T9z/.ai-dev-kit-config'"

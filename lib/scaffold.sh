@@ -218,7 +218,10 @@ _write_command_codex() {
   elif [ ! -e "$dest" ] && [ -n "${ADK_KEEP_REMOVED:-}" ]; then
     # update.sh: a prompt this project already had is gone because you removed it, and
     # stays removed; one for a command the kit added since (not on record) is written.
-    case " $_PRIOR_CODEX_PROMPTS " in *" $name "*) rm -f "$tmp"; return 0 ;; esac
+    case " $_PRIOR_CODEX_PROMPTS " in
+      *" $name "*) log_dim "${dest/#$HOME/~} was removed - left that way (setup.sh brings it back)."
+                   rm -f "$tmp"; return 0 ;;
+    esac
   fi
   put_file "$tmp" "$dest"
 }
