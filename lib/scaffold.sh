@@ -512,6 +512,22 @@ scaffold_openspec() {
   return 0
 }
 
+# One OpenSpec version everywhere is the point of the pin. Two files install it outside
+# this machine, and the kit rewrites neither once it is yours (the CI check you edited,
+# the Copilot setup steps always): say so when one names another version, rather than
+# let the difference show up as a spec that passes here and fails there.
+_check_openspec_pins() {
+  local f v
+  for f in .github/workflows/openspec-validate.yml .github/workflows/copilot-setup-steps.yml; do
+    v="$(sed -n -e 's/.*@fission-ai\/openspec@\([0-9][0-9A-Za-z.+-]*\).*/\1/p' \
+                -e 's/.*OPENSPEC_VERSION=\([0-9][0-9A-Za-z.+-]*\).*/\1/p' "$TARGET_DIR/$f" 2>/dev/null | head -n1 || true)"
+    if [ -n "$v" ] && [ "$v" != "$ADK_OPENSPEC_VERSION" ]; then
+      log_warn "$f installs OpenSpec $v, not $ADK_OPENSPEC_VERSION - change the version in that file by hand (the kit does not rewrite it)."
+    fi
+  done
+  return 0
+}
+
 # .claude/settings.json is a merge target, like CLAUDE.md: it may be yours, with your own
 # keys. The kit adds env.PONYTAIL_DEFAULT_MODE=off (ponytail is a review, not an
 # always-on mode) and, only with --claude-model, the model - and leaves the rest alone.
@@ -710,6 +726,7 @@ scaffold_project() {
   scaffold_docs
   # 5b. OpenSpec rules + CI check (when the kit initialized OpenSpec here)
   scaffold_openspec
+  _check_openspec_pins
 
   # 6. Optional Claude hooks, gated by WANT_* flags
   scaffold_extras

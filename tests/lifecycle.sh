@@ -759,6 +759,11 @@ T17c="$(newdir)"; cp -R "$T17/." "$T17c/"; find "$T17c" -name '.ai-dev-kit-*' -d
 check "a teammate gets the version the committed CI check names" "called 'installer OPENSPEC_VERSION=3.2.1' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17c/.github/workflows/openspec-validate.yml'"
 : > "$CALLS"; STUB_OPENSPEC_VERSION=1.0.0 setup "$T17c" --agents=claude --no-superpowers --no-ponytail --openspec-version=4.0.0 || fail "setup --openspec-version on a clone exits 0"
 check "an explicit --openspec-version still wins (and the CI check there is theirs: kept)" "called 'installer OPENSPEC_VERSION=4.0.0' && grep -q '@fission-ai/openspec@3.2.1\$' '$T17c/.github/workflows/openspec-validate.yml'"
+check "... and the run says that the CI check still installs the other version" "grep -q 'openspec-validate.yml installs OpenSpec 3.2.1' '$LOG'"
+T17w="$(newdir)"; setup "$T17w" --agents=claude,copilot --no-superpowers --no-ponytail || fail "setup with Copilot exits 0"
+check "one OpenSpec version in every file: nothing to warn about" "! grep -q 'installs OpenSpec' '$LOG'"
+setup "$T17w" --agents=claude,copilot --no-superpowers --no-ponytail --openspec-version=3.2.1 || fail "setup --openspec-version beside Copilot exits 0"
+check "copilot-setup-steps.yml, written once, is named when it installs another version" "grep -q 'copilot-setup-steps.yml installs OpenSpec $PIN' '$LOG' && ! grep -q 'openspec-validate.yml installs OpenSpec' '$LOG'"
 if setup "$T17" --agents=claude --openspec-version='2.1.0;id' 2>/dev/null; then fail "a malformed --openspec-version is refused"; else ok "a malformed --openspec-version is refused"; fi
 if bash "$KIT/setup.sh" --help | grep -A1 -- '--openspec-version=' | grep -q "default: $PIN;"; then ok "--help names the pinned default"; else fail "--help names the pinned default"; fi
 
