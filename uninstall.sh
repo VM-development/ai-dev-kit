@@ -109,7 +109,7 @@ _restore_only() {
 }
 
 # CLAUDE.md is a merge target (we prepend @AGENTS.md + two managed blocks: the workflow and
-# the notes). Reverse it surgically — strip our blocks + the prepended import — so
+# the notes). Reverse it surgically - strip our blocks + the prepended import - so
 # post-install user edits survive, instead of mv-restoring a stale backup snapshotted at
 # first install.
 remove_claude_md() {
