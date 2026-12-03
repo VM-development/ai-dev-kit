@@ -52,6 +52,15 @@ done
 [ "$covered" -ge 31 ] || { echo "FAIL: only $covered fixture files are at paths lib/legacy-sums.txt covers"; exit 1; }
 echo "OK: lib/legacy-sums.txt knows the $covered files of published kits that this one refreshes or retires"
 
+# A fixture archive is published with the kit: it must not name the account that packed
+# it, in an owner field or in an extended header (tests/fixtures/README.md has the flags).
+python3 - "$root"/tests/fixtures/*.tar.gz <<'PY' || { echo "FAIL: a fixture archive names its packer (owner or extended header)"; exit 1; }
+import sys, tarfile
+sys.exit(any(m.uname not in ("", "root") or m.gname not in ("", "root") or m.pax_headers
+             for f in sys.argv[1:] for m in tarfile.open(f)))
+PY
+echo "OK: the fixture archives name no account"
+
 # The flow this kit used to install must not come back into what it writes or says:
 # OpenSpec's own skills writing the design and the plan, an approval file, ponytail as an
 # always-on mode. Two files may name those things - the workflow, in the sentence that

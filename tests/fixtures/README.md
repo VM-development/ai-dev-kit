@@ -15,4 +15,6 @@ critic agent, and `docs/delivery-process.md`. `tests/lifecycle.sh` uses it to ch
 
 Both were produced by running those commits' own scaffolding step in a scratch folder
 with every external CLI stubbed (`PROJECT_NAME=acme`, `ADK_DATE=2026-11-17`). They are
-records of what was published: do not edit them.
+records of what was published: do not edit them. Both are packed with a neutral owner
+and no extended attributes (`tar --uid 0 --gid 0 --uname root --gname root --no-xattrs
+--no-mac-metadata`), so an archive names nobody's account; `tests/drift.sh` checks that.
