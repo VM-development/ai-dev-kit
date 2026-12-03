@@ -108,14 +108,16 @@ _restore_only() {
   fi
 }
 
-# CLAUDE.md is a merge target (we prepend @AGENTS.md + a managed notes block). Reverse it
-# surgically — strip our block + the prepended import — so post-install user edits survive,
-# instead of mv-restoring a stale backup snapshotted at first install.
+# CLAUDE.md is a merge target (we prepend @AGENTS.md + two managed blocks: the workflow and
+# the notes). Reverse it surgically — strip our blocks + the prepended import — so
+# post-install user edits survive, instead of mv-restoring a stale backup snapshotted at
+# first install.
 remove_claude_md() {
   local f="$TARGET_DIR/CLAUDE.md" tmp
   local bak="$f.adk-bak"
   [ -f "$f" ] || { rm -f "$bak" 2>/dev/null || true; return 0; }
   if is_dry; then log_info "[dry] strip ai-dev-kit from CLAUDE.md (preserve your edits)"; return 0; fi
+  remove_block "$f" "claude-workflow" "<!--" "-->"
   remove_block "$f" "claude-notes" "<!--" "-->"
   # Strip a leading @AGENTS.md import only if WE prepended it. If a genuine backup
   # exists whose own first line is @AGENTS.md, the import was the user's — leave it.

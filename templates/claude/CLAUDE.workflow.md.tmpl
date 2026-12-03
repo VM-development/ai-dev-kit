@@ -1,0 +1,124 @@
+
+# Workflow
+
+Project rules, commands and architecture are in `AGENTS.md`, imported above. This
+section defines how work is done in this repository with Claude Code. ai-dev-kit writes
+it again on every run: project specifics belong in `AGENTS.md`, not here.
+
+## Tools and what each one is for
+
+| Job | Tool |
+|---|---|
+| Main project spec: what the system does today | OpenSpec, `openspec/specs/` |
+| Target state: planned features and their status | `docs/roadmap.md` |
+| Feature design, plan, implementation, code review | Superpowers |
+| Over-engineering review | ponytail, `/ponytail-review` |
+| Security review | `/security-review` |
+<!-- adk:graphify -->
+| Code search | graphify (`graphify query`); the graph is local and never committed |
+<!-- /adk:graphify -->
+| Why things are the way they are | `docs/decisions/DECISIONS.md` |
+
+## Pick a lane first
+
+The full pipeline costs many tokens and a lot of time, so it is reserved for work that
+needs it. Before starting, pick the lane and say so in one line ("Lane: small, because
+..."), then proceed without asking. If the request names a lane, use that one. If the work
+turns out to be bigger than its lane, stop and say so.
+
+| Lane | Use for |
+|---|---|
+| Small | Bug fix, UI, styling or copy change, small refactor, dependency bump: one area, about three files or fewer |
+| Medium | A contained behaviour change in one area that follows existing patterns |
+| Large | A new capability, a `docs/roadmap.md` feature, or any change to a contract listed under "Contracts" in `AGENTS.md` |
+| Experiment | Only when asked: "experiment", "spike", "try both", "compare" |
+
+This lane rule takes precedence over the Superpowers rule to invoke a skill whenever one
+might apply. In the small and experiment lanes, do not invoke Superpowers skills; the
+one exception is the code review that the risk rule below requires.
+
+### Small
+
+Plain Claude Code. Read the code involved, write a failing test first where the logic is
+testable, make the change, run the relevant tests and lint, and re-read the diff before
+reporting. No OpenSpec change, no plan file, no subagents.
+
+### Medium
+
+1. `superpowers:brainstorming`, kept short: agree the design in chat. Do not write a
+   design doc or a plan file.
+2. Implement in this session with `superpowers:test-driven-development`. No subagents.
+3. `superpowers:verification-before-completion`.
+4. Review: `superpowers:requesting-code-review`, then `/ponytail-review`.
+
+### Large
+
+1. Feature spec: `superpowers:brainstorming`. Create the change with
+   `openspec new change <id>` (kebab-case; branch `feat/<id>`) and write the design to
+   `openspec/changes/<id>/design.md`, not `docs/superpowers/specs/`.
+2. Spec delta: in the same change, `specs/<capability>/spec.md` states what changes in
+   the main spec. `openspec instructions specs --change <id>` prints the format. Read the
+   affected main specs first (`openspec list --specs`,
+   `openspec show <capability> --type spec`). A delta that creates a capability starts
+   with a `## Purpose` section of at least 50 characters; without it the archived spec
+   fails validation. `openspec validate <id> --strict` must pass. The user approves the
+   design and the delta before any code is written.
+3. Plan: `superpowers:writing-plans`, saved as `openspec/changes/<id>/tasks.md`, not
+   `docs/superpowers/plans/`.
+4. Implement: `superpowers:subagent-driven-development`. Its final whole-branch review is
+   the code review. Stop there: step 5 comes before
+   `superpowers:finishing-a-development-branch`.
+5. Review: `/ponytail-review`, then `/security-review`. Fix findings before moving on.
+6. Record and open the PR: see "Before the PR".
+
+No `/openspec-*` skill is used in this repository, whichever ones the CLI has installed
+(`/openspec-propose`, `/openspec-apply-change`, `/openspec-archive-change` and others):
+Superpowers writes the design and the plan, and OpenSpec stores them and keeps the main
+spec. Use the `openspec` CLI commands named in this file.
+
+### Experiment
+
+For trying an idea of unknown value, or building competing versions of one feature to see
+which is better.
+
+- First state, in a line or two, what is compared and what "better" means.
+- One branch per variant (`exp/<topic>`, or `exp/<topic>-a` and `exp/<topic>-b`), each in
+  its own git worktree so the variants can run side by side. Build variants one after
+  another unless asked to run them in parallel.
+- Plain Claude Code: no OpenSpec, no Superpowers pipeline, no required reviews, no spec
+  or roadmap edits. Tests only where they are the measurement.
+- Hardware safety applies as in every lane: follow "Hardware safety" in `AGENTS.md`, and
+  never release or deploy from an experiment branch.
+- Experiment branches are never merged into the default branch. Record the outcome as a
+  row in `docs/decisions/DECISIONS.md`: what was compared, which variant won and why, or
+  that the idea is not pursued. Measured data worth keeping goes in
+  `docs/experiments/<topic>.md`.
+- The winner then goes through the lane its size calls for. Its code may be carried
+  over, but that lane's spec, tests and reviews are done before the PR. Delete the losing
+  branches and worktrees once the decision row is written.
+
+## Rules for the small, medium and large lanes
+
+- **Risk areas always get reviewed.** A change that touches anything listed under "Risk
+  areas" in `AGENTS.md` gets `superpowers:requesting-code-review` and `/security-review`,
+  whatever its lane.
+- **Hardware safety comes first.** Before anything is written to a real device or a live
+  environment, follow "Hardware safety" in `AGENTS.md`.
+- **Keep the main spec true.** If a small or medium change alters behaviour that
+  `openspec/specs/` describes, edit that spec directly in the same PR; no change folder.
+  Where an area has no spec yet, add only the requirements the change introduces.
+  After any spec edit, `openspec validate --all --strict` must pass; CI runs the same
+  check.
+
+## Before the PR
+
+1. Checks: everything `docs/guides/test-a-feature.md` lists for what the change touches
+   must pass: tests, lint, the type check. A check on a real device needs the hardware:
+   ask the user to run it or to be present.
+2. Decisions: append this work's rows to `docs/decisions/DECISIONS.md`.
+3. Large lane: `openspec archive <id> --yes` merges the delta into `openspec/specs/` and
+   moves the change to `openspec/changes/archive/`. `openspec validate --all --strict`
+   must still pass. Commit the result on the branch.
+4. Roadmap: if the work advances a feature in `docs/roadmap.md`, set that row's status
+   (Done, Partial or Mock-up) and link the archived change or the PR. Never delete a row.
+5. Fill in the checklist in the PR template.

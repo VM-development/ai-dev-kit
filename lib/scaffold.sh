@@ -416,9 +416,20 @@ _refresh_owned() {
   if [ -n "$pristine" ]; then record_manifest "$rel"; else keep_manifest "$rel"; fi
 }
 
-# Ensure CLAUDE.md exists with `@AGENTS.md` as its first line, then a managed notes
-# block. Merge (non-destructive): a pre-existing user file is backed up once, then the
-# import is prepended and our notes block is upserted below it.
+# True when CLAUDE.md, outside the kit's own blocks, has a heading about lanes: the
+# project wrote its workflow itself, and a second one would only contradict it.
+_has_own_workflow() {
+  awk '
+    /^<!-- >>> ai-dev-kit:[a-z-]+ >>> -->$/ { kit = 1; next }
+    /^<!-- <<< ai-dev-kit:[a-z-]+ <<< -->$/ { kit = 0; next }
+    !kit && /^#+ / && tolower($0) ~ /(^|[^a-z])lanes?([^a-z]|$)/ { found = 1 }
+    END { exit !found }
+  ' "$1"
+}
+
+# Ensure CLAUDE.md has `@AGENTS.md` as its first line, then the workflow, then the notes -
+# two managed blocks. Merge (non-destructive): a pre-existing user file is backed up
+# once, the import is prepended, and the blocks are upserted below what is there.
 ensure_claude_md() {
   local f="$1"
   # A symlink to AGENTS.md is the documented alternative to the import. Writing our
@@ -437,6 +448,20 @@ ensure_claude_md() {
     printf '@AGENTS.md\n\n' > "$tmp"
     cat "$f" >> "$tmp"
     put_file "$tmp" "$f"
+  fi
+  # The workflow: how work is done here, lane by lane. A CLAUDE.md that already
+  # describes its own lanes keeps them, and gets no second workflow.
+  if _has_own_workflow "$f"; then
+    remove_block "$f" "claude-workflow" "<!--" "-->"
+    log_info "CLAUDE.md describes its own lanes - the kit's workflow is not added."
+  else
+    # The first time, lift the notes block so that the workflow lands above it.
+    grep -qF 'ai-dev-kit:claude-workflow' "$f" || remove_block "$f" "claude-notes" "<!--" "-->"
+    _filter_graphify < "$ADK_ROOT/templates/claude/CLAUDE.workflow.md.tmpl" \
+      | upsert_block "$f" "claude-workflow" "<!--" "-->"
+    if ! grep -q '^### Risk areas' "$TARGET_DIR/AGENTS.md" 2>/dev/null; then
+      log_warn "AGENTS.md has no \"Contracts\", \"Risk areas\" and \"Hardware safety\" sections, which the workflow in CLAUDE.md refers to. Run /fill-agents: it adds them."
+    fi
   fi
   _filter_graphify < "$ADK_ROOT/templates/claude/CLAUDE.notes.md.tmpl" \
     | upsert_block "$f" "claude-notes" "<!--" "-->"

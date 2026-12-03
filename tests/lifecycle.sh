@@ -138,11 +138,35 @@ check "settings.json: ponytail is off unless you turn it on" "json '$T/.claude/s
 check "settings.json: no model is pinned unless asked" "json '$T/.claude/settings.json' '\"model\" not in d'"
 check "manifest lists only existing files"  "( while read -r f; do [ -e '$T'/\"\$f\" ] || exit 1; done < '$T/.ai-dev-kit-manifest' )"
 
+echo "=== A2) the lane workflow in a new CLAUDE.md ==="
+C="$T/CLAUDE.md"
+has() { grep -qF -- "$1" "$C"; }             # one fixed string, somewhere in CLAUDE.md
+check "the workflow sits between the import and the notes block" "awk '/ai-dev-kit:claude-workflow >>>/{a=NR} /ai-dev-kit:claude-workflow <<</{b=NR} /ai-dev-kit:claude-notes >>>/{c=NR} END{exit !(a>1 && a<b && b<c)}' '$C'"
+for h in '## Tools and what each one is for' '## Pick a lane first' '### Small' '### Medium' '### Large' \
+         '### Experiment' '## Rules for the small, medium and large lanes' '## Before the PR'; do
+  check "workflow section: $h"              "grep -qxF -- '$h' '$C'"
+done
+check "the lane is stated in one line, then work proceeds" "has 'say so in one line (\"Lane: small, because' && has 'then proceed without asking'"
+check "the lane rule outranks Superpowers' own rule" "has 'This lane rule takes precedence over the Superpowers rule to invoke a skill whenever one'"
+check "small and experiment lanes: no Superpowers skill but the risk review" "has 'In the small and experiment lanes, do not invoke Superpowers skills; the' && has 'one exception is the code review that the risk rule below requires.'"
+check "medium lane: the four Superpowers steps, then /ponytail-review" "has 'superpowers:brainstorming' && has 'superpowers:test-driven-development' && has 'superpowers:verification-before-completion' && has 'superpowers:requesting-code-review\`, then \`/ponytail-review\`'"
+check "large lane: the design goes into the change folder" "has 'openspec new change <id>' && has '\`openspec/changes/<id>/design.md\`, not \`docs/superpowers/specs/\`'"
+check "large lane: so does the plan"        "has 'saved as \`openspec/changes/<id>/tasks.md\`, not' && has '\`docs/superpowers/plans/\`'"
+check "large lane: a new capability starts with a Purpose" "has 'with a \`## Purpose\` section of at least 50 characters'"
+check "large lane: the user approves design and delta before code" "has 'The user approves the' && has 'design and the delta before any code is written.'"
+check "large lane: reviews run before finishing-a-development-branch" "has 'step 5 comes before' && has '\`superpowers:finishing-a-development-branch\`' && has '\`/ponytail-review\`, then \`/security-review\`'"
+check "no /openspec-* skill is part of the workflow" "has 'No \`/openspec-*\` skill is used in this repository'"
+check "before the PR: archive on the branch, strict validation" "has '\`openspec archive <id> --yes\`' && has '\`openspec validate --all --strict\`'"
+check "project specifics are pointed at in AGENTS.md" "has 'listed under \"Contracts\" in \`AGENTS.md\`' && has '\"Risk' && has 'follow \"Hardware safety\" in \`AGENTS.md\`'"
+check "... and not copied from one project" "! grep -qiE 'firmware|flash|board|wire protocol|npm (test|run)' '$C'"
+check "ponytail is a review, nothing more"  "has 'ponytail, \`/ponytail-review\`' && ! grep -qi 'ponytail rules apply' '$C'"
+
 echo "=== B) --with-graphify: section present, markers stripped ==="
 T2="$(newdir)"
 WANT_GRAPHIFY=1 scaffold "$T2"
 check "graphify section in AGENTS.md"       "grep -q 'graphify query' '$T2/AGENTS.md'"
 check "graphify notes in CLAUDE.md"         "grep -q 'graphify update' '$T2/CLAUDE.md'"
+check "graphify row in the workflow's tool table" "grep -q '^| Code search | graphify' '$T2/CLAUDE.md'"
 check "graphify-out ignored"                "grep -q 'graphify-out/' '$T2/.gitignore'"
 check "no marker residue"                   "! grep -rql 'adk:graphify' '$T2'"
 check "config says GRAPHIFY=1"              "grep -qx 'GRAPHIFY=1' '$T2/.ai-dev-kit-config'"
@@ -154,6 +178,7 @@ OSPEC=1 scaffold "$T"
 check "re-run changes no file"              "[ \"\$before\" = \"\$(snapshot '$T')\" ]"
 check "single gitignore block"              "[ \$(grep -c 'ai-dev-kit:gitignore' '$T/.gitignore') -eq 2 ]"
 check "single claude-notes block"           "[ \$(grep -c 'ai-dev-kit:claude-notes' '$T/CLAUDE.md') -eq 2 ]"
+check "single workflow block"               "[ \$(grep -c 'ai-dev-kit:claude-workflow' '$T/CLAUDE.md') -eq 2 ]"
 scaffold "$T"                               # a run where openspec init did not happen
 check "a run without OpenSpec keeps the CI workflow, and ownership of it" "[ \"\$before\" = \"\$(snapshot '$T')\" ] && grep -qx '.github/workflows/openspec-validate.yml' '$T/.ai-dev-kit-manifest'"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["permissions"]={"allow":["Bash(ls:*)"]}; json.dump(d,open(p,"w"),indent=2)' "$T/.claude/settings.json"
@@ -356,6 +381,7 @@ check "only the two merged files are backed up" "[ \"\$(cd '$T9' && find . -name
 check "kept files are not claimed in the manifest" "! grep -qxE 'AGENTS\\.md|docs/guides/develop-a-feature\\.md|\\.claude/commands/pr-review\\.md|\\.claude/settings\\.json' '$T9/.ai-dev-kit-manifest'"
 check "the files next to them are still written" "[ -f '$T9/docs/guides/test-a-feature.md' ] && [ -f '$T9/.claude/commands/deep-test.md' ]"
 check "CLAUDE.md merged, not replaced"      "[ \"\$(head -n1 '$T9/CLAUDE.md')\" = '@AGENTS.md' ] && grep -q 'my claude notes' '$T9/CLAUDE.md'"
+check "... your text first, then the workflow, then the notes" "awk '/^my claude notes/{a=NR} /ai-dev-kit:claude-workflow >>>/{b=NR} /ai-dev-kit:claude-notes >>>/{c=NR} END{exit !(a && a<b && b<c)}' '$T9/CLAUDE.md'"
 before="$(snapshot "$T9")"; scaffold "$T9"
 check "a second run changes nothing there"  "[ \"\$before\" = \"\$(snapshot '$T9')\" ]"
 uninstall "$T9" --yes
@@ -367,6 +393,34 @@ check "uninstall keeps your AGENTS.md"      "[ \"\$(cat '$T9/AGENTS.md')\" = 'my
 T9b="$(newdir)"; printf 'my agents file\n' > "$T9b/AGENTS.md"; ln -s AGENTS.md "$T9b/CLAUDE.md"
 scaffold "$T9b"
 check "a symlinked CLAUDE.md is left alone" "[ -L '$T9b/CLAUDE.md' ] && [ \"\$(cat '$T9b/AGENTS.md')\" = 'my agents file' ]"
+T9w="$(newdir)"; WANT_GRAPHIFY=1 scaffold "$T9w"   # ... then the team writes its own workflow,
+python3 - "$T9w/CLAUDE.md" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+own = "\n# CLAUDE.md\n\n## Pick a lane first\n\nOur own lanes.\n\n## Before the PR\n\nOur own steps.\n\n"
+s = re.sub(r"<!-- >>> ai-dev-kit:claude-workflow >>> -->.*?<!-- <<< ai-dev-kit:claude-workflow <<< -->\n", own, s, flags=re.S)
+open(p, "w").write(s)
+PY
+rm -f "$T9w"/.ai-dev-kit-*                     # commits it, and a teammate clones the repository
+before="$(cksum < "$T9w/CLAUDE.md")"
+scaffold "$T9w"
+check "a CLAUDE.md with its own workflow gets no second one" "! grep -q 'ai-dev-kit:claude-workflow' '$T9w/CLAUDE.md' && [ \$(grep -c '^## Pick a lane first' '$T9w/CLAUDE.md') -eq 1 ]"
+check "... and keeps its bytes: import, own text, the kit's notes block" "[ \"$before\" = \"\$(cksum < '$T9w/CLAUDE.md')\" ] && [ \"\$(head -n1 '$T9w/CLAUDE.md')\" = '@AGENTS.md' ] && grep -q 'ai-dev-kit:claude-notes' '$T9w/CLAUDE.md'"
+scaffold "$T9w"
+check "... on the run after as well"        "[ \"$before\" = \"\$(cksum < '$T9w/CLAUDE.md')\" ]"
+T9u="$(newdir)"; scaffold "$T9u"               # ... then make CLAUDE.md what an older kit wrote
+python3 - "$T9u/CLAUDE.md" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+s = re.sub(r"<!-- >>> ai-dev-kit:claude-workflow >>> -->.*?<!-- <<< ai-dev-kit:claude-workflow <<< -->\n", "", s, flags=re.S)
+open(p, "w").write(s)
+PY
+old_notes="$(sed -n '/ai-dev-kit:claude-notes >>>/,$p' "$T9u/CLAUDE.md" | cksum)"
+scaffold "$T9u"
+check "a CLAUDE.md from an older kit gets the workflow, above its notes block" "awk '/ai-dev-kit:claude-workflow >>>/{a=NR} /ai-dev-kit:claude-notes >>>/{c=NR} END{exit !(a==2 && a<c)}' '$T9u/CLAUDE.md'"
+check "... and the notes block itself is unchanged" "[ \"$old_notes\" = \"\$(sed -n '/ai-dev-kit:claude-notes >>>/,\$p' '$T9u/CLAUDE.md' | cksum)\" ]"
+T9n="$(newdir)"; scaffold "$T9n"
+check "... so the file equals a new project's" "cmp -s '$T9u/CLAUDE.md' '$T9n/CLAUDE.md'"
 T9s="$(newdir)"; mkdir -p "$T9s/.claude"          # committed by a team: already says off, laid out its own way
 printf '{ "permissions": {"allow": []},\n      "env": {"PONYTAIL_DEFAULT_MODE": "off", "TZ": "UTC"} }\n' > "$T9s/.claude/settings.json"
 before="$(cksum < "$T9s/.claude/settings.json")"
@@ -515,6 +569,10 @@ check "opt-outs: no installer runs"         "! grep -qE 'install|init' '$CALLS'"
 check "opt-outs: no OpenSpec files"         "[ ! -e '$T16/openspec' ] && [ ! -e '$T16/.github/workflows/openspec-validate.yml' ]"
 check "removed flag is announced"           "grep -q -- '--with-grep was removed' '$LOG'"
 check "the retired --with-process-hooks is announced, and installs nothing" "grep -q -- '--with-process-hooks was removed' '$LOG' && [ ! -e '$T16/.claude/hooks' ]"
+check "a new project: nothing the workflow points at is missing" "! grep -q 'which the workflow in CLAUDE.md refers to' '$LOG'"
+T16b="$(newdir)"; printf '# our own agents file\n' > "$T16b/AGENTS.md"
+setup "$T16b" --agents=claude --no-superpowers --no-ponytail --no-openspec || fail "setup beside an own AGENTS.md exits 0"
+check "an AGENTS.md without the sections the workflow points at is flagged" "grep -q 'AGENTS.md has no \"Contracts\", \"Risk areas\" and \"Hardware safety\" sections' '$LOG' && grep -q '/fill-agents' '$LOG'"
 T17="$(newdir)"; : > "$CALLS"
 if STUB_OPENSPEC_VERSION=1.0.0 setup "$T17" --agents=claude --no-superpowers --no-ponytail --openspec-version=v3.2.1; then
   ok "--openspec-version exits 0"; else fail "--openspec-version exits 0"; fi
