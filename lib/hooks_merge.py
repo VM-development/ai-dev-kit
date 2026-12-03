@@ -2,14 +2,16 @@
 """Add or remove ai-dev-kit's hooks in a .claude/settings.json.
 
 Idempotent and surgical: it only ever touches PreToolUse/Stop entries whose command
-points at the kit's hook scripts — user hooks and other settings are preserved.
+points at the kit's hook scripts - user hooks and other settings are preserved, and a
+file with nothing to change is not rewritten.
 
 Usage:
-  hooks_merge.py [--guards] [--process] <settings.json>   # add the selected hook sets
-  hooks_merge.py --remove <settings.json>                 # strip ALL kit hooks (uninstall)
+  hooks_merge.py <settings.json>            # wire the guardrail hooks
+  hooks_merge.py --retire <settings.json>   # strip only the retired process hooks
+  hooks_merge.py --remove <settings.json>   # strip ALL kit hooks (uninstall)
 
-With no set flag, --guards is assumed (back-compat). Add mode is declarative:
-kit entries are stripped first, then the requested sets are written.
+Adding is declarative: every kit entry is stripped first (so the process hooks an older
+kit version wired go too), then the guardrail entries are written.
 """
 import json
 import os
@@ -23,38 +25,35 @@ GUARD_ENTRIES = [
     {"matcher": "Read|Edit|Write|MultiEdit",
      "hooks": [{"type": "command", "command": f"{GUARD}/guard-paths.py"}]},
 ]
-PROCESS_PRE_ENTRIES = [
-    {"matcher": "Edit|Write|MultiEdit",
-     "hooks": [{"type": "command", "command": f"{GUARD}/process-gate.py"}]},
-]
-PROCESS_STOP_ENTRIES = [
-    {"hooks": [{"type": "command", "command": f"{GUARD}/process-stop.py"}]},
-]
+# Hooks an older kit version wired and this one no longer ships.
+RETIRED = (f"{GUARD}/process-gate.py", f"{GUARD}/process-stop.py")
+
+
+def commands(entry):
+    if not isinstance(entry, dict):
+        return []
+    return [str(h.get("command", "")) for h in entry.get("hooks", []) if isinstance(h, dict)]
 
 
 def is_kit_entry(entry):
-    if not isinstance(entry, dict):
-        return False
-    for h in entry.get("hooks", []):
-        if isinstance(h, dict) and GUARD in str(h.get("command", "")):
-            return True
-    return False
+    return any(GUARD in c for c in commands(entry))
+
+
+def is_retired_entry(entry):
+    return any(r in c for c in commands(entry) for r in RETIRED)
 
 
 def main():
     args = sys.argv[1:]
     remove = "--remove" in args
-    want_guards = "--guards" in args
-    want_process = "--process" in args
+    retire = "--retire" in args
     positional = [a for a in args if not a.startswith("--")]
     if not positional:
         sys.exit("hooks_merge: missing settings.json path")
     path = positional[0]
-    if not remove and not want_guards and not want_process:
-        want_guards = True                      # back-compat default
 
     if not os.path.exists(path):
-        if remove:
+        if remove or retire:
             sys.exit(0)            # nothing to strip
         data = {}
     else:
@@ -83,17 +82,11 @@ def main():
     if not isinstance(hooks, dict):
         hooks = {}
 
-    for key, additions in (
-        ("PreToolUse",
-         ([] if remove else
-          (GUARD_ENTRIES if want_guards else []) +
-          (PROCESS_PRE_ENTRIES if want_process else []))),
-        ("Stop",
-         ([] if remove else
-          (PROCESS_STOP_ENTRIES if want_process else []))),
-    ):
+    drop = is_retired_entry if retire else is_kit_entry
+    for key, additions in (("PreToolUse", [] if remove or retire else GUARD_ENTRIES),
+                           ("Stop", [])):
         cur = hooks.get(key)
-        cur = [e for e in cur if not is_kit_entry(e)] if isinstance(cur, list) else []
+        cur = [e for e in cur if not drop(e)] if isinstance(cur, list) else []
         cur.extend(additions)
         if cur:
             hooks[key] = cur

@@ -278,46 +278,54 @@ gitignore_step() {
   return 0
 }
 
-# Claude-only hook sets: deterministic guardrails (--with-hooks) and/or the
-# OpenSpec process gates (--with-process-hooks). hooks_merge.py is declarative:
-# it rewrites exactly the requested kit entries in settings.json (user hooks untouched).
+# Claude-only guardrail hooks (--with-hooks). hooks_merge.py is declarative: it rewrites
+# exactly the kit's entries in settings.json (user hooks untouched).
 scaffold_hooks() {
   has_cmd python3 || { log_warn "python3 not found - skipping Claude hooks."; return 0; }
-  local flags="" f
+  local f
   mkdir -p "$TARGET_DIR/.claude/hooks"
-  if [ -n "${WANT_HOOKS:-}" ]; then
-    for f in guard-bash.py guard-paths.py; do
-      cp "$ADK_ROOT/templates/claude/hooks/$f" "$TARGET_DIR/.claude/hooks/$f"
-      chmod +x "$TARGET_DIR/.claude/hooks/$f" 2>/dev/null || true
-      record_manifest ".claude/hooks/$f"
-    done
-    flags="$flags --guards"
-  fi
-  if [ -n "${WANT_PROCESS_HOOKS:-}" ]; then
-    for f in process-gate.py process-stop.py; do
-      cp "$ADK_ROOT/templates/claude/hooks/$f" "$TARGET_DIR/.claude/hooks/$f"
-      chmod +x "$TARGET_DIR/.claude/hooks/$f" 2>/dev/null || true
-      record_manifest ".claude/hooks/$f"
-    done
-    flags="$flags --process"
-  fi
-  # shellcheck disable=SC2086  # flags is a deliberate word-split list
-  if python3 "$ADK_ROOT/lib/hooks_merge.py" $flags "$TARGET_DIR/.claude/settings.json"; then
-    if [ -n "${WANT_HOOKS:-}" ]; then
-      log_success "Claude guardrail hooks -> .claude/hooks/ + settings.json (deny secrets / dangerous cmds)"
-      tool_info hooks
-    fi
-    if [ -n "${WANT_PROCESS_HOOKS:-}" ]; then
-      log_success "Process hooks -> OpenSpec approval gate (PreToolUse) + red-build stop gate (Stop)"
-      tool_info process-hooks
-    fi
+  for f in guard-bash.py guard-paths.py; do
+    cp "$ADK_ROOT/templates/claude/hooks/$f" "$TARGET_DIR/.claude/hooks/$f"
+    chmod +x "$TARGET_DIR/.claude/hooks/$f" 2>/dev/null || true
+    record_manifest ".claude/hooks/$f"
+  done
+  if python3 "$ADK_ROOT/lib/hooks_merge.py" "$TARGET_DIR/.claude/settings.json"; then
+    log_success "Claude guardrail hooks -> .claude/hooks/ + settings.json (deny secrets / dangerous cmds)"
+    tool_info hooks
   else
     log_warn "Could not merge hooks into .claude/settings.json."
   fi
 }
 
+# Retired: the OpenSpec approval gate and the red-build stop hook (the workflow has no
+# approval file and is enforced by CLAUDE.md plus the CI check). A project that an older
+# kit version set up loses the two scripts and their settings.json entries; the guardrail
+# hooks and your own hooks stay.
+_retire_process_hooks() {
+  local f rel s="$TARGET_DIR/.claude/settings.json"
+  for f in process-gate.py process-stop.py; do
+    rel=".claude/hooks/$f"
+    if ! _kit_owns "$rel" || [ ! -f "$TARGET_DIR/$rel" ]; then continue; fi
+    if _unedited "$TARGET_DIR/$rel" "$rel"; then
+      rm -f "$TARGET_DIR/$rel"
+      log_info "$rel removed - the process hooks are retired."
+    else
+      log_warn "$rel is retired and no longer wired. You changed it, so the file is kept."
+    fi
+  done
+  if grep -qE 'hooks/process-(gate|stop)\.py' "$s" 2>/dev/null; then
+    if has_cmd python3 && python3 "$ADK_ROOT/lib/hooks_merge.py" --retire "$s"; then
+      log_info "Retired process hooks unwired from .claude/settings.json."
+    else
+      log_warn "Remove the process-gate.py / process-stop.py entries from .claude/settings.json by hand (needs python3)."
+    fi
+  fi
+  return 0
+}
+
 scaffold_extras() {
-  if [ -n "${WANT_HOOKS:-}${WANT_PROCESS_HOOKS:-}" ] && [ -n "${EN_CLAUDE:-}" ]; then scaffold_hooks; fi
+  _retire_process_hooks
+  if [ -n "${WANT_HOOKS:-}" ] && [ -n "${EN_CLAUDE:-}" ]; then scaffold_hooks; fi
   return 0
 }
 

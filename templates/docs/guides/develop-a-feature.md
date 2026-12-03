@@ -35,10 +35,6 @@ point of the spec layer: human and AI align **before** code exists. Then mark th
 change approved by creating `openspec/changes/<id>/APPROVED.md` (any content —
 e.g. "Approved <date>").
 
-> With `--with-process-hooks` (Claude), that file is enforced: production-code
-> edits are blocked on a branch whose change folder lacks `APPROVED.md`
-> (`docs/` and `openspec/` stay editable; escape hatch `ADK_PROCESS_OFF=1`).
-
 ## 3. Implement (Superpowers executes, OpenSpec tracks)
 
 Work on a branch named after the change id, in a worktree:

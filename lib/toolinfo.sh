@@ -37,9 +37,5 @@ tool_info() {
       _ti "reusable slash commands - reviews, tests, reports, AGENTS.md upkeep" \
           ".claude/commands/ (Claude) - ~/.codex/prompts/ (Codex, /prompts:NAME) - .github/prompts/ (Copilot IDE chat)" \
           "/verify-feature after coding - /security-audit (no API key) - /pr-review <PR#>; guide: docs/guides/develop-a-feature.md" ;;
-    process-hooks)
-      _ti "process enforcement (Claude only) - rules, not advice" \
-          ".claude/hooks/process-gate.py (PreToolUse: no prod edits while the branch's OpenSpec change lacks APPROVED.md) + process-stop.py (Stop: no ending on a red build)" \
-          "automatic on branches with an openspec/changes/<branch>/ folder; inert elsewhere; escape hatch: ADK_PROCESS_OFF=1" ;;
   esac
 }

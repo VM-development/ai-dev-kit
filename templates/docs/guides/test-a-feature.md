@@ -23,9 +23,7 @@ never spent on what a linter catches.
 **Stage 2 — join.** Findings grouped by `file:line`; agreement across independent
 lenses ranks first; disagreement with the cross-vendor lens is flagged, not
 averaged away. Verdict: `PASS` / `FIX NEEDED` (one fix round, then re-check) /
-`NEEDS_HUMAN`. With an OpenSpec change folder, `verify.md` and
-`.verify-state.json` land there — the Stop hook (if enabled) refuses to end the
-session on `"tests": "red"`.
+`NEEDS_HUMAN`. With an OpenSpec change folder, `verify.md` lands there.
 
 **Stage 3 — on PASS:** `commit-message.md` + `pr-description.md` are written per
 your AGENTS.md standards. Committing/pushing/PR stays with you.

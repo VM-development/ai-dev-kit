@@ -25,7 +25,7 @@ NO_GRAPHIFY=""                      # --no-graphify: turn it off where an earlie
 GITIGNORE_GENERATED=""
 NO_GITIGNORE=""
 ON_CONFLICT="prompt"            # prompt | backup | skip | overwrite
-WANT_HOOKS=""; WANT_PROCESS_HOOKS=""; NO_EXTRAS=""
+WANT_HOOKS=""; NO_EXTRAS=""
 SUPERPOWERS_REPO="https://github.com/obra/superpowers"
 SUPERPOWERS_MARKETPLACE="obra/superpowers-marketplace"
 
@@ -60,10 +60,7 @@ Options:
                               already has it enabled keeps it without the flag.
   --no-graphify               Turn graphify off for a project that enabled it earlier
   --with-hooks                Add Claude guardrail hooks (deny secrets/dangerous cmds)
-  --with-process-hooks        Enforce the process (Claude): block prod edits while the
-                              branch's OpenSpec change lacks APPROVED.md; refuse to
-                              stop on a red build
-  --with-all-extras           Enable all of the optional extras above
+  --with-all-extras           Enable both optional extras above
   --no-extras                 Don't prompt for optional extras
   -y, --yes                   Non-interactive; accept all defaults
   --quiet                     Reduce log output
@@ -89,8 +86,9 @@ while [ $# -gt 0 ]; do
     --no-gitignore)       NO_GITIGNORE=1 ;;
     --on-conflict=*)      ON_CONFLICT="${1#*=}" ;;
     --with-hooks)         WANT_HOOKS=1 ;;
-    --with-process-hooks) WANT_PROCESS_HOOKS=1 ;;
-    --with-all-extras)    WANT_GRAPHIFY=1; WANT_HOOKS=1; WANT_PROCESS_HOOKS=1 ;;
+    --with-all-extras)    WANT_GRAPHIFY=1; WANT_HOOKS=1 ;;
+    --with-process-hooks)
+                          echo "note: $1 was removed (the process hooks are retired: the workflow has no APPROVED.md gate, and a project that has them loses them on this run); ignoring." >&2 ;;
     --with-grep|--with-journal)
                           echo "note: $1 was removed (Grep MCP / private-journal are no longer part of the kit); ignoring." >&2 ;;
     --no-extras)          NO_EXTRAS=1 ;;
@@ -114,7 +112,7 @@ done
 
 export ASSUME_YES QUIET DRY_RUN CLAUDE_MODEL CODEX_MODEL CODEX_REASONING \
        GITIGNORE_GENERATED ON_CONFLICT SUPERPOWERS_REPO SUPERPOWERS_MARKETPLACE \
-       WANT_GRAPHIFY NO_GRAPHIFY WANT_HOOKS WANT_PROCESS_HOOKS WANT_PONYTAIL WANT_OPENSPEC
+       WANT_GRAPHIFY NO_GRAPHIFY WANT_HOOKS WANT_PONYTAIL WANT_OPENSPEC
 
 case "$ON_CONFLICT" in
   prompt|backup|skip|overwrite) ;;
@@ -160,15 +158,14 @@ decide_gitignore() {
 }
 
 decide_extras() {
-  local have="${WANT_GRAPHIFY:-}${WANT_HOOKS:-}${WANT_PROCESS_HOOKS:-}"
+  local have="${WANT_GRAPHIFY:-}${WANT_HOOKS:-}"
   if [ -z "$have" ] && [ -z "$NO_EXTRAS" ] && [ -z "$ASSUME_YES" ]; then
-    if confirm "Set up optional extras (graphify code graph, guardrail/process hooks)?" n; then
+    if confirm "Set up optional extras (graphify code graph, guardrail hooks)?" n; then
       confirm "  graphify - code knowledge graph (Python dep; rebuild after code changes)?" n && WANT_GRAPHIFY=1 || true
       [ -n "${EN_CLAUDE:-}" ] && { confirm "  Claude guardrail hooks - deny secrets/dangerous cmds?" y && WANT_HOOKS=1 || true; }
-      [ -n "${EN_CLAUDE:-}" ] && { confirm "  Process hooks - require an APPROVED OpenSpec change / green builds?" n && WANT_PROCESS_HOOKS=1 || true; }
     fi
   fi
-  export WANT_GRAPHIFY WANT_HOOKS WANT_PROCESS_HOOKS
+  export WANT_GRAPHIFY WANT_HOOKS
 }
 
 print_summary() {
@@ -177,8 +174,8 @@ print_summary() {
   log_info "Agents: ${EN_CLAUDE:+Claude }${EN_CODEX:+Codex }${EN_COPILOT:+Copilot}"
   log_info "Methodology:${WANT_SUPERPOWERS:+ superpowers}${WANT_PONYTAIL:+ ponytail}${WANT_OPENSPEC:+ openspec}"
   [ -n "${GITIGNORE_GENERATED:-}" ] && log_info "Mode: local — generated files were added to .gitignore."
-  if [ -n "${WANT_GRAPHIFY:-}${WANT_HOOKS:-}${WANT_PROCESS_HOOKS:-}" ]; then
-    log_info "Extras:${WANT_GRAPHIFY:+ graphify}${WANT_HOOKS:+ hooks}${WANT_PROCESS_HOOKS:+ process-hooks}"
+  if [ -n "${WANT_GRAPHIFY:-}${WANT_HOOKS:-}" ]; then
+    log_info "Extras:${WANT_GRAPHIFY:+ graphify}${WANT_HOOKS:+ hooks}"
   fi
   echo
   log_info "Next steps:"
@@ -235,7 +232,7 @@ main() {
   fi
 
   if is_dry; then
-    log_info "[dry] scaffold AGENTS.md + per-agent config + slash commands + guides${WANT_HOOKS:+ + hooks}${WANT_PROCESS_HOOKS:+ + process-hooks}"
+    log_info "[dry] scaffold AGENTS.md + per-agent config + slash commands + guides${WANT_HOOKS:+ + hooks}"
   else
     scaffold_project
   fi

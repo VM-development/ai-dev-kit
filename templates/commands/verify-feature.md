@@ -38,7 +38,7 @@ Work lanes (alongside the lenses):
 
 | Lane | What |
 |---|---|
-| Tests | The AGENTS.md test command + any other suites it names. When an OpenSpec change folder exists, record `{"tests": "green"\|"red"}` in `<change>/.verify-state.json`. |
+| Tests | The AGENTS.md test command + any other suites it names. |
 | Device / e2e | Check the AGENTS.md Real-device prereqs; if met, run the real-device/e2e script against this work's scenarios. Not configured or prereqs unmet: record `skipped (<reason>)` — never silently pass. |
 | Docs | Fresh mid-tier context: diff → find docs the change makes wrong (README, docs/, API refs, AGENTS.md tech stack) → APPLY the updates. |
 

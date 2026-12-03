@@ -64,7 +64,7 @@ export ADK_ROOT="$KIT" TARGET_DIR="$target" CODEX_HOME="$target/.codex-home" HOM
   EN_CLAUDE="${EN_CLAUDE-1}" EN_CODEX="${EN_CODEX-1}" EN_COPILOT="${EN_COPILOT-1}" \
   CLAUDE_MODEL="${CLAUDE_MODEL:-m}" CODEX_MODEL="${CODEX_MODEL:-m}" CODEX_REASONING=high \
   PROJECT_NAME=demo ADK_PKG=none WANT_GRAPHIFY="${WANT_GRAPHIFY:-}" NO_GRAPHIFY="${NO_GRAPHIFY:-}" \
-  WANT_HOOKS="${WANT_HOOKS:-}" WANT_PROCESS_HOOKS="${WANT_PROCESS_HOOKS:-}" \
+  WANT_HOOKS="${WANT_HOOKS:-}" \
   GITIGNORE_GENERATED="${GITIGNORE_GENERATED:-}" ON_CONFLICT="${ON_CONFLICT:-prompt}" \
   ADK_PONYTAIL_REPO="${ADK_PONYTAIL_REPO:-https://github.com/DietrichGebert/ponytail}" ASSUME_YES=1
 mkdir -p "\$HOME"
@@ -341,19 +341,43 @@ check "... unless it is tracked in git"     "[ -f '$T11d/graphify-out/graph.json
 echo "=== L) Claude hooks: merged beside yours, kept across re-runs, removed cleanly ==="
 T13="$(newdir)"; mkdir -p "$T13/.claude"
 printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-own-hook.sh"}]}]}}\n' > "$T13/.claude/settings.json"
-ON_CONFLICT=skip WANT_HOOKS=1 WANT_PROCESS_HOOKS=1 scaffold "$T13"
+WANT_HOOKS=1 scaffold "$T13"
 S13="$T13/.claude/settings.json"
-check "4 hook scripts installed"            "[ \$(ls '$T13/.claude/hooks' | wc -l) -eq 4 ]"
-check "guard + process + stop hooks wired"  "grep -q guard-bash.py '$S13' && grep -q process-gate.py '$S13' && grep -q process-stop.py '$S13'"
+check "the 2 guardrail scripts are installed" "[ \"\$(ls '$T13/.claude/hooks' | tr '\n' ' ')\" = 'guard-bash.py guard-paths.py ' ]"
+check "both guardrail hooks are wired"      "grep -q guard-bash.py '$S13' && grep -q guard-paths.py '$S13'"
 check "your own hook is preserved"          "grep -q my-own-hook.sh '$S13'"
-ON_CONFLICT=skip scaffold "$T13"
+scaffold "$T13"
 check "re-run without the flag keeps ownership" "grep -qx '.claude/hooks/guard-bash.py' '$T13/.ai-dev-kit-manifest'"
 uninstall "$T13" --yes
 check "uninstall removes the hook scripts"  "[ ! -e '$T13/.claude/hooks' ]"
 check "uninstall strips only the kit's hooks" "grep -q my-own-hook.sh '$S13' && ! grep -q '.claude/hooks' '$S13'"
 T13b="$(newdir)"
-WANT_HOOKS=1 WANT_PROCESS_HOOKS=1 scaffold "$T13b"; scaffold "$T13b"   # settings.json is the kit's own here
-check "re-run without the flag keeps the hooks wired" "grep -q guard-bash.py '$T13b/.claude/settings.json' && grep -q process-stop.py '$T13b/.claude/settings.json'"
+WANT_HOOKS=1 scaffold "$T13b"; scaffold "$T13b"   # settings.json is the kit's own here
+check "re-run without the flag keeps the hooks wired" "grep -q guard-bash.py '$T13b/.claude/settings.json' && grep -q guard-paths.py '$T13b/.claude/settings.json'"
+
+echo "=== L2) the retired process hooks leave a project an older kit set up ==="
+T13c="$(newdir)"; WANT_HOOKS=1 scaffold "$T13c"   # ... then give it what that kit added
+S13c="$T13c/.claude/settings.json"
+for f in process-gate.py process-stop.py; do
+  echo '# written by an older ai-dev-kit' > "$T13c/.claude/hooks/$f"
+  echo ".claude/hooks/$f" >> "$T13c/.ai-dev-kit-manifest"
+done
+python3 - "$S13c" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); kit = "$CLAUDE_PROJECT_DIR/.claude/hooks/"
+d["hooks"]["PreToolUse"].append({"matcher": "Edit|Write|MultiEdit", "hooks": [{"type": "command", "command": kit + "process-gate.py"}]})
+d["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": kit + "process-stop.py"}]},
+                      {"hooks": [{"type": "command", "command": "my-stop-hook.sh"}]}]
+json.dump(d, open(p, "w"), indent=2)
+PY
+scaffold "$T13c"
+check "retired hook scripts are removed"    "[ ! -e '$T13c/.claude/hooks/process-gate.py' ] && [ ! -e '$T13c/.claude/hooks/process-stop.py' ]"
+check "... and unwired"                     "! grep -q 'process-' '$S13c'"
+check "guardrail hooks stay, script and wiring" "[ -f '$T13c/.claude/hooks/guard-bash.py' ] && grep -q guard-bash.py '$S13c' && grep -q guard-paths.py '$S13c'"
+check "your own Stop hook stays"            "grep -q my-stop-hook.sh '$S13c'"
+check "the manifest forgets them"           "! grep -q 'process-' '$T13c/.ai-dev-kit-manifest'"
+before="$(snapshot "$T13c")"; scaffold "$T13c"
+check "the run after changes nothing"       "[ \"\$before\" = \"\$(snapshot '$T13c')\" ]"
 
 echo "=== M) --dry-run: setup and uninstall write nothing ==="
 T12="$(newdir)"; : > "$CALLS"
@@ -377,9 +401,10 @@ check "graph built"                         "called 'graphify update .'"
 for f in AGENTS.md CLAUDE.md .claude/settings.json .codex/config.toml .github/copilot-instructions.md \
          .github/workflows/copilot-setup-steps.yml .github/workflows/openspec-validate.yml \
          openspec/config.yaml .agents/skills/openspec-propose .claude/hooks/guard-bash.py \
-         .claude/hooks/process-gate.py docs/guides/develop-a-feature.md .ai-dev-kit-manifest; do
+         docs/guides/develop-a-feature.md .ai-dev-kit-manifest; do
   check "created $f"                        "[ -e '$T14/$f' ]"
 done
+check "--with-all-extras: guardrails only, no process hook" "[ ! -e '$T14/.claude/hooks/process-gate.py' ] && ! grep -q 'process-' '$T14/.claude/settings.json'"
 check "config records both choices"         "grep -qx 'GRAPHIFY=1' '$T14/.ai-dev-kit-config' && grep -qx 'OPENSPEC=1' '$T14/.ai-dev-kit-config'"
 # A teammate's clone: committed files only, and they forget every optional flag.
 T14c="$(newdir)"; cp -R "$T14/." "$T14c/"; rm -rf "$T14c"/.ai-dev-kit-* "$T14c/.home" "$T14c/.codex-home"
@@ -398,11 +423,12 @@ if setup "$T15" --agents=claude; then ok "default setup exits 0"; else fail "def
 check "default: no graphify, no hooks"      "! called graphify && [ ! -e '$T15/.claude/hooks' ] && grep -qx 'GRAPHIFY=' '$T15/.ai-dev-kit-config'"
 check "default: only Claude files"          "[ ! -e '$T15/.codex' ] && [ ! -e '$T15/.github/copilot-instructions.md' ]"
 T16="$(newdir)"; : > "$CALLS"
-if setup "$T16" --agents=claude --no-superpowers --no-ponytail --no-openspec --with-grep; then
-  ok "opt-outs + a removed flag exit 0"; else fail "opt-outs + a removed flag exit 0"; fi
+if setup "$T16" --agents=claude --no-superpowers --no-ponytail --no-openspec --with-grep --with-process-hooks; then
+  ok "opt-outs + removed flags exit 0"; else fail "opt-outs + removed flags exit 0"; fi
 check "opt-outs: no installer runs"         "! grep -qE 'install|init' '$CALLS'"
 check "opt-outs: no OpenSpec files"         "[ ! -e '$T16/openspec' ] && [ ! -e '$T16/.github/workflows/openspec-validate.yml' ]"
-check "removed flag is announced"           "grep -q 'was removed' '$LOG'"
+check "removed flag is announced"           "grep -q -- '--with-grep was removed' '$LOG'"
+check "the retired --with-process-hooks is announced, and installs nothing" "grep -q -- '--with-process-hooks was removed' '$LOG' && [ ! -e '$T16/.claude/hooks' ]"
 
 rm -rf "$ROOT" "$STUB" "$OLDCLI" "$REFUSE"
 echo
