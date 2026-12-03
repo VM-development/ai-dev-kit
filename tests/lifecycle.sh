@@ -298,6 +298,10 @@ check "legacy critic agent removed"         "[ ! -f '$T4/.claude/agents/critic-r
 check "legacy process doc removed"          "[ ! -f '$T4/docs/delivery-process.md' ]"
 check "a file of yours under a retired name is not the kit's to delete" "[ \"\$(cat '$T4/.claude/commands/ship-report.md')\" = 'our own notes on shipping' ]"
 check "... nor a retired file you edited"   "grep -q 'our team rule' '$T4/.github/prompts/research.prompt.md'"
+T4b="$(newdir)"; tar -xzf "$KIT/tests/fixtures/kit-04bda19-retired.tar.gz" -C "$T4b"
+echo 'our own delivery notes' > "$T4b/docs/delivery-process.md.adk-bak"   # that kit had replaced a file of yours
+update "$T4b" --yes
+check "a retired file that had replaced one of yours: yours comes back" "[ \"\$(cat '$T4b/docs/delivery-process.md')\" = 'our own delivery notes' ] && [ ! -e '$T4b/docs/delivery-process.md.adk-bak' ]"
 check "marked codex prompt removed"         "[ ! -f '$CH4/prompts/prepare.md' ]"
 check "user codex prompt kept"              "[ -f '$CH4/prompts/execute.md' ]"
 check "kit MCP entry removed"               "! grep -q '\"grep\"' '$T4/.mcp.json'"

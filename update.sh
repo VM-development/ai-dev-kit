@@ -208,6 +208,8 @@ _retire() {
     log_dim "kept $rel - the kit no longer ships a file of that name, and this one is not as a kit wrote it (yours; delete it if you do not use it)"
   elif is_dry; then
     log_info "[dry] remove legacy $rel"
+  elif [ -e "$TARGET_DIR/$rel.adk-bak" ]; then       # that kit had replaced a file of yours
+    mv -f "$TARGET_DIR/$rel.adk-bak" "$TARGET_DIR/$rel"; log_success "restored $rel (your file, as it was before ai-dev-kit)"
   else
     rm -f "$TARGET_DIR/$rel"; log_success "removed legacy $rel"
   fi
