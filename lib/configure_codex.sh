@@ -19,6 +19,6 @@ configure_codex() {
 
   if [ -n "${WANT_SUPERPOWERS:-}" ]; then
     log_info "Superpowers for Codex is interactive:"
-    log_dim  "run 'codex', then '/plugins', then select 'superpowers'."
+    log_dim  "run 'codex', open '/plugins', search 'superpowers', choose Install Plugin."
   fi
 }

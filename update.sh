@@ -5,10 +5,11 @@
 #
 #   ~/.ai-dev-kit/update.sh [TARGET_DIR]
 #
-# Only upgrades what's actually installed (detected on PATH). Agent plugins
-# (Superpowers, ponytail) can't be driven from a shell - it prints the commands
-# to run inside your agent instead. This does NOT touch the kit's own scaffolded
-# files or re-run setup - use setup.sh for that.
+# Only upgrades what's actually installed (detected on PATH): the OpenSpec CLI,
+# graphify where enabled, and the Claude Code plugins (Superpowers, ponytail) through
+# `claude plugin update`. Codex / Copilot CLI plugins update inside those agents.
+# This does NOT touch the kit's own scaffolded files or re-run setup - use setup.sh
+# for that.
 #
 set -euo pipefail
 
@@ -72,20 +73,35 @@ _cfg() {
   sed -n "s/^$1=//p" "$TARGET_DIR/.ai-dev-kit-config" | head -n1
 }
 
-# 1. OpenSpec: upgrade the CLI, then refresh this project's instruction files/skills.
+# 1. OpenSpec: upgrade the CLI the way it was installed, then refresh this project's
+#    skills. `openspec install` would switch a Homebrew/npm copy to the standalone binary
+#    (leaving two copies on PATH), so it is used only when the standalone one is running.
 if has_cmd openspec; then
-  run "OpenSpec CLI -> latest" openspec install >/dev/null 2>&1 \
-    || { has_cmd npm && run "OpenSpec CLI -> latest (npm)" npm install -g @fission-ai/openspec@latest >/dev/null 2>&1; } \
-    || log_warn "OpenSpec CLI upgrade failed - try: npm install -g @fission-ai/openspec@latest"
+  case "$(openspec version 2>/dev/null | head -n1 || true)" in
+    *standalone*)
+      run "OpenSpec CLI -> latest (standalone)" openspec install ;;
+    *)
+      if has_cmd brew && brew list --versions openspec >/dev/null 2>&1; then
+        run "OpenSpec CLI -> latest (Homebrew)" brew upgrade openspec
+      elif has_cmd npm && npm ls -g --depth=0 @fission-ai/openspec >/dev/null 2>&1; then
+        run "OpenSpec CLI -> latest (npm)" npm install -g @fission-ai/openspec@latest
+      else
+        log_dim "OpenSpec: can't tell how this copy was installed - 'openspec version --check' prints its upgrade command."
+      fi ;;
+  esac || log_warn "OpenSpec CLI upgrade failed - 'openspec version --check' prints the right command."
   if [ -d "$TARGET_DIR/openspec" ]; then
-    if is_dry; then log_dim "[dry] (cd \"$TARGET_DIR\" && openspec update)"
-    else ( cd "$TARGET_DIR" && openspec update >/dev/null 2>&1 ) \
-           && log_success "openspec update - project skills/instructions refreshed." \
-           || log_warn "openspec update failed - run it in the project yourself."
+    # </dev/null: run from a terminal, OpenSpec 2.1+ stops to ask where the project's
+    # skills should live; without one it just refreshes them where they are.
+    if is_dry; then
+      log_dim "[dry] (cd \"$TARGET_DIR\" && openspec update)"
+    elif ( cd "$TARGET_DIR" && openspec update </dev/null >/dev/null 2>&1 ); then
+      log_success "openspec update - project skills refreshed."
+    else
+      log_warn "openspec update failed - run it in the project yourself."
     fi
   fi
 else
-  log_dim "OpenSpec not on PATH - skipping (install: npm install -g @fission-ai/openspec@latest)."
+  log_dim "OpenSpec not on PATH - skipping (install: curl -fsSL https://openspec.dev/cli/install.sh | sh)."
 fi
 
 # 2. graphify: only when this project enabled it (.ai-dev-kit-config GRAPHIFY=1, or an
@@ -94,7 +110,10 @@ GRAPHIFY_ON="$(_cfg GRAPHIFY)"
 if [ -z "$GRAPHIFY_ON" ] && [ -f "$TARGET_DIR/graphify-out/graph.json" ]; then
   GRAPHIFY_ON=1
   if ! is_dry && [ -f "$TARGET_DIR/.ai-dev-kit-config" ]; then
-    printf 'GRAPHIFY=1\n' >> "$TARGET_DIR/.ai-dev-kit-config"
+    # Replace the line, don't append: _cfg reads the first GRAPHIFY= it finds.
+    { grep -v '^GRAPHIFY=' "$TARGET_DIR/.ai-dev-kit-config" || true; echo 'GRAPHIFY=1'; } \
+      > "$TARGET_DIR/.ai-dev-kit-config.tmp" \
+      && put_file "$TARGET_DIR/.ai-dev-kit-config.tmp" "$TARGET_DIR/.ai-dev-kit-config"
   fi
 fi
 if [ -n "$GRAPHIFY_ON" ]; then
@@ -103,7 +122,7 @@ if [ -n "$GRAPHIFY_ON" ]; then
   elif has_cmd graphify; then
     log_warn "graphify is installed but 'uv' is not on PATH - can't upgrade it."
   fi
-  if has_cmd graphify && [ -f "$TARGET_DIR/graphify-out/graph.json" ]; then
+  if has_cmd graphify; then      # also builds the first graph of a project set up empty
     log_info "rebuild code graph (graphify update .)"
     if is_dry; then
       log_dim "[dry] (cd \"$TARGET_DIR\" && graphify update .)"
@@ -113,9 +132,29 @@ if [ -n "$GRAPHIFY_ON" ]; then
   fi
 fi
 
-# 3. Agent plugins - a shell can't drive /plugin; upgrade them inside each agent.
-log_step "Agent plugins - upgrade inside each agent (a shell can't do this)"
-log_info "In Claude Code: run /plugin, choose Manage, and update: superpowers, ponytail"
+# 3. Agent plugins. Claude Code has a headless plugin CLI; Codex and the Copilot CLI
+#    update theirs in-session.
+log_step "Agent plugins"
+if has_cmd claude; then
+  # Whichever marketplace each was installed from (Superpowers has two).
+  PLUGINS="$(claude plugin list 2>/dev/null | grep -oE '(superpowers|ponytail)@[A-Za-z0-9._-]+' | sort -u || true)"
+  [ -n "$PLUGINS" ] || log_dim "Claude Code: neither Superpowers nor ponytail is installed - nothing to update."
+  for p in $PLUGINS; do
+    if is_dry; then
+      log_dim "[dry] claude plugin marketplace update ${p#*@} && claude plugin update $p"
+      continue
+    fi
+    claude plugin marketplace update "${p#*@}" </dev/null >/dev/null 2>&1 || true
+    if claude plugin update "$p" </dev/null >/dev/null 2>&1; then
+      log_success "Claude Code: $p is at the latest version (restart sessions to load an upgrade)."
+    else
+      log_warn "Claude Code: could not update $p - try: claude plugin update $p"
+    fi
+  done
+else
+  log_dim "Claude Code CLI not found - skipping its plugins."
+fi
+log_dim "Codex / Copilot CLI: update plugins inside the agent (/plugins)."
 
 # 4. Legacy cleanup - things previous kit versions installed and this one no longer ships:
 #    spec-kit docs/upgrades, the Grep + private-journal MCP entries, delivery-process commands.
@@ -124,21 +163,28 @@ LEGACY_FOUND=""
 
 # 4a. Kit-added MCP servers (ledger-driven; keys only - user servers untouched).
 if [ -f "$TARGET_DIR/.ai-dev-kit-mcp" ]; then
-  LEGACY_FOUND=1
+  LEGACY_FOUND=1; MCP_LEFT=""
   while IFS='|' read -r file root name; do
     [ -n "$file" ] && [ -n "$name" ] || continue
-    case "$file" in /*|*..*) log_warn "skipping unsafe MCP path: '$file'"; continue ;; esac
+    case "$file" in /*|*..*) log_warn "skipping unsafe MCP path: '$file'"; MCP_LEFT=1; continue ;; esac
     if [ "$root" = toml ]; then
       if is_dry; then log_info "[dry] remove Codex MCP block 'mcp-$name'"
       else remove_block "$TARGET_DIR/$file" "mcp-$name" 2>/dev/null || true; log_success "removed Codex MCP '$name'"; fi
-    elif [ -f "$TARGET_DIR/$file" ] && has_cmd python3; then
-      if is_dry; then log_info "[dry] remove MCP '$name' from $file"
-      else python3 "$ADK_ROOT/lib/mcp_upsert.py" "$TARGET_DIR/$file" "$root" remove "$name" >/dev/null 2>&1 \
-             && log_success "removed MCP '$name' from $file" || log_warn "couldn't edit $file"
-      fi
+    elif [ ! -f "$TARGET_DIR/$file" ]; then
+      :                                   # the file is gone, and the entry with it
+    elif is_dry; then
+      log_info "[dry] remove MCP '$name' from $file"
+    elif has_cmd python3 && python3 "$ADK_ROOT/lib/mcp_upsert.py" "$TARGET_DIR/$file" "$root" remove "$name" >/dev/null 2>&1; then
+      log_success "removed MCP '$name' from $file"
+    else
+      log_warn "couldn't remove MCP '$name' from $file (needs python3)"; MCP_LEFT=1
     fi
   done < "$TARGET_DIR/.ai-dev-kit-mcp"
-  is_dry || rm -f "$TARGET_DIR/.ai-dev-kit-mcp"
+  # The ledger is the only record of which entries are the kit's: keep it until all are gone.
+  if is_dry; then :
+  elif [ -z "$MCP_LEFT" ]; then rm -f "$TARGET_DIR/.ai-dev-kit-mcp"
+  else log_warn "Kept .ai-dev-kit-mcp - re-run update after fixing the above."
+  fi
 fi
 
 # 4b. Delivery-process command files this kit no longer ships.

@@ -25,12 +25,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # OpenSpec CLI, so the agent can run `openspec validate` / `openspec list`
-      # (Node 22.12+ is OpenSpec's documented minimum).
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.12"
-      - run: npm install -g @fission-ai/openspec@latest
+      # OpenSpec CLI, so the agent can run `openspec validate` / `openspec list`.
+      # Standalone binary: one checksummed file, no Node version to keep in step.
+      # Delete these two steps if the project does not use OpenSpec.
+      - name: Install OpenSpec
+        shell: bash            # explicit bash runs with pipefail: a failed download fails here
+        run: |
+          curl -fsSL https://openspec.dev/cli/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: openspec --version
 
       # TODO: install your toolchain + the static-analysis/test tools listed in
       # the Standards section of AGENTS.md so the agent can lint and run tests.

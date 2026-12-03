@@ -21,8 +21,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.12"
-      - run: npm install -g @fission-ai/openspec@latest
+      # Standalone OpenSpec binary: one checksummed file, no Node version to keep in step.
+      - name: Install OpenSpec
+        shell: bash            # explicit bash runs with pipefail: a failed download fails here
+        run: |
+          curl -fsSL https://openspec.dev/cli/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: openspec validate --all --no-interactive

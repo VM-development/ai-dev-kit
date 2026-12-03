@@ -3,6 +3,14 @@
 [ -n "${_ADK_IDEMP_SOURCED:-}" ] && return 0
 _ADK_IDEMP_SOURCED=1
 
+# put_file <tmp> <dest> : give <dest> the content of <tmp>, then drop <tmp>.
+#   Written through the destination rather than moved over it: `mktemp` files are 0600,
+#   and a plain mv would leave your .gitignore or CLAUDE.md readable by you alone. A file
+#   that already exists keeps its permissions; a new one gets the usual umask default.
+put_file() {
+  cat "$1" > "$2" && rm -f "$1"
+}
+
 # backup_once <file> : copy <file> to <file>.adk-bak the first time we touch it.
 backup_once() {
   local f="$1"
@@ -37,7 +45,7 @@ render_template() {
     sed "s|@@${v}@@|${esc}|g" "$tmp" > "$tmp.new" && mv "$tmp.new" "$tmp"
   done
   mkdir -p "$(dirname "$dest")"
-  mv "$tmp" "$dest"
+  put_file "$tmp" "$dest"
   trap - RETURN
 }
 
@@ -72,7 +80,7 @@ upsert_block() {
     cat "$cfile" >> "$tmp"
     printf '%s\n' "$end" >> "$tmp"
   fi
-  mv "$tmp" "$file"
+  put_file "$tmp" "$file"
   rm -f "$cfile"
   trap - RETURN
 }
@@ -97,5 +105,5 @@ remove_block() {
     $0==e {inb=0; next}
     !inb {print}
   ' "$file" > "$tmp"
-  mv "$tmp" "$file"
+  put_file "$tmp" "$file"
 }

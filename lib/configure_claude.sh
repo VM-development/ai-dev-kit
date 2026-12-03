@@ -17,13 +17,20 @@ configure_claude() {
 
   if [ -n "${WANT_SUPERPOWERS:-}" ]; then
     if has_cmd claude; then
-      log_info "Installing Superpowers plugin for Claude Code..."
-      claude plugin marketplace add "$SUPERPOWERS_MARKETPLACE" >/dev/null 2>&1 || true
-      if claude plugin install superpowers@superpowers-marketplace >/dev/null 2>&1; then
-        log_success "Superpowers installed. Run '/reload-plugins' (or restart) to activate."
+      # Either marketplace counts (official or obra's) - a second copy would double every skill.
+      # (Captured first: `list | grep -q` can fail under pipefail when grep exits early.)
+      local installed; installed="$(claude plugin list 2>/dev/null || true)"
+      if [[ "$installed" == *superpowers@* ]]; then
+        log_success "Superpowers already installed for Claude Code."
       else
-        log_warn "Auto-install failed. In a Claude Code session run:"
-        log_dim   "/plugin install superpowers@claude-plugins-official"
+        log_info "Installing Superpowers plugin for Claude Code..."
+        claude plugin marketplace add "$SUPERPOWERS_MARKETPLACE" </dev/null >/dev/null 2>&1 || true
+        if claude plugin install superpowers@superpowers-marketplace </dev/null >/dev/null 2>&1; then
+          log_success "Superpowers installed. Run '/reload-plugins' (or restart) to activate."
+        else
+          log_warn "Auto-install failed. In a Claude Code session run:"
+          log_dim   "/plugin install superpowers@claude-plugins-official"
+        fi
       fi
       tool_info superpowers
     else
