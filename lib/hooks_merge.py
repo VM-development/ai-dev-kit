@@ -2,8 +2,9 @@
 """Add or remove ai-dev-kit's hooks in a .claude/settings.json.
 
 Idempotent and surgical: it only ever touches PreToolUse/Stop entries whose command
-points at the kit's hook scripts - user hooks and other settings are preserved, and a
-file with nothing to change is not rewritten.
+points at one of the kit's own hook scripts, by name - user hooks, also ones kept in
+.claude/hooks/, and other settings are preserved, and a file with nothing to change is
+not rewritten.
 
 Usage:
   hooks_merge.py <settings.json>            # wire the guardrail hooks
@@ -27,6 +28,8 @@ GUARD_ENTRIES = [
 ]
 # Hooks an older kit version wired and this one no longer ships.
 RETIRED = (f"{GUARD}/process-gate.py", f"{GUARD}/process-stop.py")
+# The kit's scripts, by name: any other hook in .claude/hooks/ is yours.
+KIT_SCRIPTS = (f"{GUARD}/guard-bash.py", f"{GUARD}/guard-paths.py") + RETIRED
 
 
 def commands(entry):
@@ -36,7 +39,7 @@ def commands(entry):
 
 
 def is_kit_entry(entry):
-    return any(GUARD in c for c in commands(entry))
+    return any(k in c for c in commands(entry) for k in KIT_SCRIPTS)
 
 
 def is_retired_entry(entry):

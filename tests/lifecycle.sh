@@ -633,6 +633,13 @@ check "re-run without the flag keeps the hooks wired" "grep -q guard-bash.py '$T
 echo '# our own extra rule' >> "$T13b/.claude/hooks/guard-bash.py"
 WANT_HOOKS=1 scaffold "$T13b"
 check "--with-hooks again keeps a guardrail script you edited" "grep -q 'our own extra rule' '$T13b/.claude/hooks/guard-bash.py'"
+T13e="$(newdir)"; mkdir -p "$T13e/.claude/hooks"; printf '#!/bin/sh\n' > "$T13e/.claude/hooks/our-format.sh"   # a hook of yours, where hooks usually live
+printf '{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"$CLAUDE_PROJECT_DIR/.claude/hooks/our-format.sh"}]}]}}\n' > "$T13e/.claude/settings.json"
+cp "$T13e/.claude/settings.json" "$ROOT/own-hook.json"
+WANT_HOOKS=1 scaffold "$T13e"
+check "a hook of yours in .claude/hooks/ is not taken for the kit's" "grep -q our-format.sh '$T13e/.claude/settings.json' && grep -q guard-bash.py '$T13e/.claude/settings.json'"
+uninstall "$T13e" --yes
+check "... and uninstall gives settings.json back as it was, your hook included" "cmp -s '$T13e/.claude/settings.json' '$ROOT/own-hook.json' && [ -f '$T13e/.claude/hooks/our-format.sh' ] && [ ! -e '$T13e/.claude/hooks/guard-bash.py' ]"
 
 echo "=== L2) the retired process hooks leave a project an older kit set up ==="
 T13c="$(newdir)"; legacy "$T13c"; S13c="$T13c/.claude/settings.json"
