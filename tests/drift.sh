@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
-# Drift guards for templates/AGENTS.md.tmpl: every {{PLACEHOLDER}} in it must be
+# Drift guards. For templates/AGENTS.md.tmpl: every {{PLACEHOLDER}} in it must be
 # referenced in templates/commands/fill-agents.md (so /fill-agents can't silently miss a
-# field), and examples/filled/AGENTS.md must keep the same sections.
+# field), and examples/filled/AGENTS.md must keep the same sections. For the kit as a
+# whole: the checksum list knows the published files, the retired flow is presented
+# nowhere, and the docs name the OpenSpec version the kit pins.
 #
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,3 +43,25 @@ while IFS= read -r f; do
   grep -qxF "$line" "$root/lib/legacy-sums.txt" || { echo "FAIL: lib/legacy-sums.txt does not list: $line"; exit 1; }
 done < <(cd "$fx" && find . -type f ! -name README.md | sed 's|^\./||' | sort)
 echo "OK: lib/legacy-sums.txt knows the files of the published kit"
+
+# The flow this kit used to install must not come back into what it writes or says:
+# OpenSpec's own skills writing the design and the plan, an approval file, ponytail as an
+# always-on mode. Two files may name those things - the workflow, in the sentence that
+# says the skills are not used, and setup.sh, where a removed flag is explained.
+retired='APPROVED\.md|ponytail rules apply|/openspec-(propose|apply-change|archive-change|explore)|\$openspec-'
+hits="$(grep -rnE "$retired" "$root" \
+          --include='*.sh' --include='*.md' --include='*.tmpl' --include='*.py' --include='*.yml' \
+          --include='*.yaml' --include='*.html' --include='*.txt' \
+          --exclude-dir=.git --exclude-dir=tests --exclude-dir=graphify-out --exclude-dir=node_modules 2>/dev/null \
+        | grep -vE "^$root/(templates/claude/CLAUDE\.workflow\.md\.tmpl|setup\.sh):" || true)"
+if [ -n "$hits" ]; then
+  echo "FAIL: the retired flow is still presented here:"; printf '%s\n' "$hits" | sed "s|^$root/|  |"; exit 1
+fi
+echo "OK: the retired flow (/openspec-* skills, an approval file, always-on ponytail) is presented nowhere"
+
+# One OpenSpec version: where the docs name the default, it is the one the kit pins.
+pin="$(bash -c ". '$root/lib/install_openspec.sh'; echo \"\$ADK_OPENSPEC_VERSION\"")"
+for f in README.md docs/setup-from-zero.md docs/DESIGN.md; do
+  grep -qF "$pin" "$root/$f" || { echo "FAIL: $f does not name the pinned OpenSpec version ($pin)"; exit 1; }
+done
+echo "OK: the docs name the pinned OpenSpec version ($pin)"
